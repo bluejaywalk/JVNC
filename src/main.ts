@@ -14,6 +14,16 @@ const passwordInput = $<HTMLInputElement>('password');
 const viewOnlyInput = $<HTMLInputElement>('view-only');
 const connectBtn = $<HTMLButtonElement>('connect-btn');
 const connectError = $('connect-error');
+const nameInput = $<HTMLInputElement>('name');
+const savePasswordInput = $<HTMLInputElement>('save-password');
+const savePasswordLabel = $('save-password-label');
+const forgetPasswordBtn = $<HTMLButtonElement>('forget-password-btn');
+const deleteBtn = $<HTMLButtonElement>('delete-btn');
+const saveBtn = $<HTMLButtonElement>('save-btn');
+const formTitle = $('form-title');
+const formNote = $('form-note');
+const serverList = $<HTMLUListElement>('server-list');
+const serverListEmpty = $('server-list-empty');
 const screen = $('screen');
 const sessionTitle = $('session-title');
 const sessionStatus = $('session-status');
@@ -27,7 +37,101 @@ let channel: TcpChannel | null = null;
 let everConnected = false;
 let userDisconnected = false;
 
+// Address book state
+let servers: SavedServer[] = [];
+let selectedId: string | null = null;
+let canStorePasswords = false;
+// Password to store once a connection to a saved server succeeds.
+let passwordToSave: { id: string; password: string } | null = null;
+
+const selected = () => servers.find((s) => s.id === selectedId) ?? null;
+
+function note(text: string) {
+  formNote.textContent = text;
+  formNote.hidden = !text;
+}
+
+function renderServerList() {
+  const sorted = [...servers].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+  serverList.replaceChildren(
+    ...sorted.map((s) => {
+      const li = document.createElement('li');
+      li.dataset.id = s.id;
+      li.setAttribute('aria-selected', String(s.id === selectedId));
+      li.title = 'Double-click to connect';
+      const name = document.createElement('span');
+      name.className = 'server-name';
+      name.textContent = s.name;
+      const host = document.createElement('span');
+      host.className = 'server-host';
+      host.textContent = `${s.host}:${s.port}`;
+      li.append(name, host);
+      return li;
+    }),
+  );
+  serverListEmpty.hidden = servers.length > 0;
+}
+
+function fillForm(server: SavedServer | null) {
+  selectedId = server?.id ?? null;
+  formTitle.textContent = server ? server.name : 'New connection';
+  nameInput.value = server?.name ?? '';
+  hostInput.value = server?.host ?? '';
+  portInput.value = String(server?.port ?? 5900);
+  passwordInput.value = '';
+  passwordInput.placeholder = server?.hasPassword ? 'Saved password' : 'Leave blank to be asked';
+  viewOnlyInput.checked = server?.viewOnly ?? false;
+  savePasswordInput.checked = canStorePasswords;
+  forgetPasswordBtn.hidden = !server?.hasPassword;
+  deleteBtn.hidden = !server;
+  connectError.hidden = true;
+  note('');
+  // Only update the highlight: re-rendering the list here would swap the
+  // elements between the two clicks of a double-click and swallow it.
+  for (const li of serverList.querySelectorAll('li')) {
+    li.setAttribute('aria-selected', String(li.dataset.id === selectedId));
+  }
+}
+
+async function refreshServers() {
+  const res = await window.jvnc.servers.list();
+  servers = res.servers;
+  canStorePasswords = res.canStorePasswords;
+  savePasswordInput.disabled = !canStorePasswords;
+  savePasswordLabel.title = canStorePasswords ? '' : 'No secure keychain is available on this computer';
+  if (!canStorePasswords) savePasswordInput.checked = false;
+  renderServerList();
+}
+
+function formInput(): SavedServerInput {
+  const { host, port } = parseTarget(hostInput.value, portInput.value);
+  return { id: selectedId ?? undefined, name: nameInput.value, host, port, viewOnly: viewOnlyInput.checked };
+}
+
+async function saveServer() {
+  const current = selected();
+  let password: string | null | undefined;
+  if (!savePasswordInput.checked) password = current?.hasPassword ? null : undefined;
+  else if (passwordInput.value) password = passwordInput.value;
+  try {
+    const saved = await window.jvnc.servers.save(formInput(), password);
+    await refreshServers();
+    fillForm(saved);
+    note('Saved.');
+  } catch (err) {
+    showFormError((err as Error).message);
+  }
+}
+
+function showFormError(message: string) {
+  connectError.textContent = message;
+  connectError.hidden = false;
+}
+
 function showConnectView(error?: string) {
+  // Re-sync a saved server's form (its password may have just been saved);
+  // leave an unsaved form as typed so a failed attempt is easy to retry.
+  if (selected()) fillForm(selected());
   sessionView.hidden = true;
   connectView.hidden = false;
   connectBtn.disabled = false;
@@ -57,11 +161,20 @@ function askPassword(message: string): Promise<string | null> {
   });
 }
 
-function connect() {
+async function connect() {
   const { host, port } = parseTarget(hostInput.value, portInput.value);
   if (!host) {
     showConnectView('Enter a host to connect to.');
     return;
+  }
+
+  const server = selected();
+  let password = passwordInput.value;
+  passwordToSave = null;
+  if (password && server && savePasswordInput.checked) {
+    passwordToSave = { id: server.id, password };
+  } else if (!password && server?.hasPassword) {
+    password = (await window.jvnc.servers.password(server.id)) ?? '';
   }
 
   connectBtn.disabled = true;
@@ -70,7 +183,6 @@ function connect() {
   showSessionView(`${host}:${port}`);
 
   channel = new TcpChannel(host, port);
-  const password = passwordInput.value;
   rfb = new RFB(screen, channel, {
     shared: true,
     credentials: password ? { password } : undefined,
@@ -82,6 +194,19 @@ function connect() {
 
   rfb.addEventListener('connect', () => {
     everConnected = true;
+    if (server) window.jvnc.servers.markConnected(server.id).catch(() => {});
+    if (passwordToSave) {
+      // Only store a password once the server has accepted it.
+      const { id, password: pw } = passwordToSave;
+      passwordToSave = null;
+      const target = servers.find((s) => s.id === id);
+      if (target) {
+        window.jvnc.servers
+          .save({ id, name: target.name, host: target.host, port: target.port, viewOnly: target.viewOnly }, pw)
+          .then(refreshServers)
+          .catch((err) => console.warn('Could not save password:', err));
+      }
+    }
     sessionStatus.textContent = 'Connected';
     sessionStatus.dataset.state = 'connected';
     rfb?.focus();
@@ -107,6 +232,7 @@ function connect() {
       rfb?.disconnect();
       return;
     }
+    if (server && savePasswordInput.checked) passwordToSave = { id: server.id, password: pw };
     rfb?.sendCredentials({ password: pw });
   });
 
@@ -145,6 +271,43 @@ form.addEventListener('submit', (e) => {
   connect();
 });
 
+saveBtn.addEventListener('click', () => {
+  if (!hostInput.value.trim()) return showFormError('Enter a host before saving.');
+  saveServer();
+});
+
+forgetPasswordBtn.addEventListener('click', async () => {
+  const current = selected();
+  if (!current) return;
+  await window.jvnc.servers.save({ ...current }, null);
+  await refreshServers();
+  fillForm(selected());
+  note('Saved password removed.');
+});
+
+deleteBtn.addEventListener('click', async () => {
+  const current = selected();
+  if (!current || !confirm(`Delete "${current.name}" from your saved servers?`)) return;
+  await window.jvnc.servers.remove(current.id);
+  await refreshServers();
+  fillForm(null);
+});
+
+$('new-server-btn').addEventListener('click', () => {
+  fillForm(null);
+  hostInput.focus();
+});
+
+serverList.addEventListener('click', (e) => {
+  const li = (e.target as HTMLElement).closest('li');
+  if (li?.dataset.id) fillForm(servers.find((s) => s.id === li.dataset.id) ?? null);
+});
+
+serverList.addEventListener('dblclick', (e) => {
+  const li = (e.target as HTMLElement).closest('li');
+  if (li?.dataset.id) form.requestSubmit();
+});
+
 $('disconnect-btn').addEventListener('click', () => {
   userDisconnected = true;
   rfb?.disconnect();
@@ -165,4 +328,7 @@ window.addEventListener('paste', (e) => {
   if (rfb && text) rfb.clipboardPasteFrom(text);
 });
 
+refreshServers()
+  .then(() => fillForm(null))
+  .catch((err) => showFormError(`Could not load saved servers: ${(err as Error).message}`));
 hostInput.focus();

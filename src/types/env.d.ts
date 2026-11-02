@@ -7,13 +7,43 @@ interface TcpHandlers {
   onClose: () => void;
 }
 
-interface Window {
-  jvnc: {
-    platform: string;
-    tcp: {
-      open(host: string, port: number, handlers: TcpHandlers): number;
-      send(id: number, data: Uint8Array): void;
-      close(id: number): void;
-    };
+interface SavedServer {
+  id: string;
+  name: string;
+  host: string;
+  port: number;
+  viewOnly: boolean;
+  hasPassword: boolean;
+  createdAt: number;
+  lastConnectedAt?: number;
+}
+
+interface SavedServerInput {
+  id?: string;
+  name: string;
+  host: string;
+  port: number;
+  viewOnly: boolean;
+}
+
+/** The API exposed by electron/preload.cjs. */
+interface JvncApi {
+  platform: string;
+  tcp: {
+    open(host: string, port: number, handlers: TcpHandlers): number;
+    send(id: number, data: Uint8Array): void;
+    close(id: number): void;
   };
+  servers: {
+    list(): Promise<{ servers: SavedServer[]; canStorePasswords: boolean }>;
+    /** password: string = set, null = forget, undefined = keep as is */
+    save(server: SavedServerInput, password?: string | null): Promise<SavedServer>;
+    remove(id: string): Promise<null>;
+    password(id: string): Promise<string | null>;
+    markConnected(id: string): Promise<null>;
+  };
+}
+
+interface Window {
+  jvnc: JvncApi;
 }

@@ -6,14 +6,14 @@ plus an address book of saved servers.
 
 ## Status
 
-**v0.1 — basic viewer.** Connect to one VNC server (tested against standard
-VNC password auth, as used by TightVNC), view it, and control it with mouse
-and keyboard.
+**v0.2 — viewer + address book.** Connect to a VNC server (tested against
+standard VNC password auth, as used by TightVNC), view it, and control it with
+mouse and keyboard. Save servers in the sidebar; double-click one to connect.
 
 Roadmap:
 
 1. ~~Basic viewer~~
-2. Address book with passwords encrypted by the OS keychain
+2. ~~Address book with passwords encrypted by the OS keychain~~
 3. Single-monitor mode that asks the server for only the chosen monitor's area
 4. Windows `.exe` and macOS `.app` builds via GitHub Actions
 
@@ -43,3 +43,12 @@ In the Host field you can type `host`, `host:port`, or the VNC display form
   ([`electron/main.cjs`](electron/main.cjs)). Nothing listens on a local port.
 - The page runs sandboxed with context isolation; the only thing exposed to it
   is the small TCP API in [`electron/preload.cjs`](electron/preload.cjs).
+
+## Saved servers
+
+Saved servers live in `servers.json` in the app's data folder
+(`%APPDATA%\JVNC` on Windows, `~/Library/Application Support/JVNC` on macOS).
+Passwords in that file are encrypted with Electron's `safeStorage`, which uses
+the macOS Keychain or Windows DPAPI, so the file is useless on another machine
+or user account. A password is only stored after the server accepts it. On
+Linux without a real keyring, password saving is turned off.

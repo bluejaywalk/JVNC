@@ -1,9 +1,24 @@
 // Electron main process.
 // Owns the window and the raw TCP sockets to VNC servers. The renderer
 // (noVNC) talks to these sockets over IPC, so no local proxy server is needed.
-const { app, BrowserWindow, ipcMain, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, safeStorage } = require('electron');
 const net = require('node:net');
 const path = require('node:path');
+const { AddressBook } = require('./address-book.cjs');
+
+let addressBook = null;
+
+// On Linux, safeStorage can fall back to a hard-coded key ("basic_text"),
+// which is not real protection, so refuse to store passwords there.
+const secrets = {
+  isAvailable() {
+    if (!safeStorage.isEncryptionAvailable()) return false;
+    if (process.platform === 'linux' && safeStorage.getSelectedStorageBackend?.() === 'basic_text') return false;
+    return true;
+  },
+  encrypt: (s) => safeStorage.encryptString(s),
+  decrypt: (b) => safeStorage.decryptString(b),
+};
 
 // Keyed by `${webContentsId}:${socketId}`; socket ids are chosen by the renderer.
 const sockets = new Map();
@@ -98,7 +113,22 @@ ipcMain.on('tcp:close', (event, id) => {
   if (sock) sock.end(() => sock.destroy());
 });
 
+// Address book. Errors are returned as { error } so the UI can show them.
+const wrap = (fn) => async (_event, ...args) => {
+  try {
+    return { ok: fn(...args) ?? null };
+  } catch (err) {
+    return { error: err.message };
+  }
+};
+ipcMain.handle('servers:list', wrap(() => ({ servers: addressBook.list(), canStorePasswords: addressBook.canStorePasswords() })));
+ipcMain.handle('servers:save', wrap((server, password) => addressBook.save(server, password)));
+ipcMain.handle('servers:remove', wrap((id) => addressBook.remove(id)));
+ipcMain.handle('servers:password', wrap((id) => addressBook.getPassword(id)));
+ipcMain.handle('servers:connected', wrap((id) => addressBook.markConnected(id)));
+
 app.whenReady().then(() => {
+  addressBook = new AddressBook(path.join(app.getPath('userData'), 'servers.json'), secrets);
   createWindow();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
