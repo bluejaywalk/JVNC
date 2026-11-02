@@ -57,7 +57,8 @@ Linux without a real keyring, password saving is turned off.
 
 ## Single-monitor mode
 
-While connected, click **Monitor** in the toolbar. You'll see the whole remote
+While connected, open the view dropdown in the toolbar and choose
+**Choose monitor or area…**. You'll see the whole remote
 desktop with a box over each monitor:
 
 - If the server reports its monitors (TigerVNC and other servers with the
@@ -65,7 +66,12 @@ desktop with a box over each monitor:
 - Otherwise (TightVNC, x11vnc) JVNC guesses from the desktop's shape, for
   example 3840×1080 → two 1920×1080 monitors side by side. Change the
   **Layout** dropdown if the guess is wrong.
-- Or drag anywhere to draw your own area.
+- Or drag anywhere to draw your own area. Give it a name and press **Save
+  view** to keep it for that server, or **Just view it** for a one-off.
+
+Saved views appear in the toolbar dropdown for one-click switching, and as
+chips at the top of the picker (hover to preview, × to delete). Saving views
+needs the server to be in the address book.
 
 Pick one and JVNC shows only that area, scaled to the window, and asks the
 server for updates to that area only, so the other monitors cost no bandwidth.

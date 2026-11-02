@@ -30,7 +30,7 @@ const screen = $('screen');
 const sessionTitle = $('session-title');
 const sessionStatus = $('session-status');
 const scaleToggle = $<HTMLInputElement>('scale-toggle');
-const monitorBtn = $<HTMLButtonElement>('monitor-btn');
+const viewSelect = $<HTMLSelectElement>('view-select');
 const bandwidth = $('bandwidth');
 const passwordDialog = $<HTMLDialogElement>('password-dialog');
 const passwordDialogInput = $<HTMLInputElement>('password-dialog-input');
@@ -168,8 +168,46 @@ function askPassword(message: string): Promise<string | null> {
   });
 }
 
-function setMonitorLabel(region: { label?: string } | null) {
-  monitorBtn.textContent = `Monitor: ${region ? region.label || 'Custom area' : 'Whole desktop'}`;
+// What the session is currently showing (null = whole desktop).
+let currentView: (PickedRegion | SavedRegion) | null = null;
+
+const sessionServer = () => servers.find((s) => s.id === sessionServerId) ?? null;
+const sameArea = (a: SavedRegion, b: SavedRegion) =>
+  a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
+
+/** Rebuild the toolbar's view dropdown: whole desktop, saved views, current area, picker. */
+function setMonitorLabel(region: (PickedRegion | SavedRegion) | null) {
+  currentView = region;
+  const views = sessionServer()?.views ?? [];
+  const match = region ? views.find((v) => sameArea(v, region) && v.label === region.label) : undefined;
+
+  const opts: HTMLOptionElement[] = [new Option('Whole desktop', 'all')];
+  if (views.length) {
+    const group = document.createElement('optgroup');
+    group.label = 'Saved views';
+    for (const v of views) group.append(new Option(v.label, `view:${v.id}`));
+    opts.push(group as unknown as HTMLOptionElement);
+  }
+  if (region && !match) opts.push(new Option(`Showing: ${region.label || 'Custom area'}`, 'current'));
+  opts.push(new Option('Choose monitor or area…', 'pick'));
+  viewSelect.replaceChildren(...opts);
+  viewSelect.value = !region ? 'all' : match ? `view:${match.id}` : 'current';
+}
+
+function showView(region: (PickedRegion | SavedRegion) | null) {
+  if (!rfb) return;
+  rfb.region = region;
+  setMonitorLabel(region);
+  rememberRegion(region);
+  rfb.focus();
+}
+
+async function updateSessionViews(views: SavedView[]) {
+  const server = sessionServer();
+  if (!server) throw new Error('Save this server first to keep views.');
+  const { id, name, host, port, viewOnly } = server;
+  const saved = await window.jvnc.servers.save({ id, name, host, port, viewOnly, views }, undefined);
+  servers = servers.map((s) => (s.id === saved.id ? saved : s));
 }
 
 function formatRate(bytesPerSec: number): string {
@@ -197,12 +235,15 @@ function stopBandwidthMeter() {
 }
 
 /** Remember the chosen monitor for a saved server. */
-function rememberRegion(region: PickedRegion | null) {
+function rememberRegion(region: (PickedRegion | SavedRegion) | null) {
   const server = servers.find((s) => s.id === sessionServerId);
   if (!server) return;
   const { id, name, host, port, viewOnly } = server;
   window.jvnc.servers
-    .save({ id, name, host, port, viewOnly, region }, undefined)
+    .save(
+      { id, name, host, port, viewOnly, region: region && { x: region.x, y: region.y, width: region.width, height: region.height, label: region.label } },
+      undefined,
+    )
     .then((saved) => {
       servers = servers.map((s) => (s.id === saved.id ? saved : s));
     })
@@ -388,7 +429,7 @@ function showSessionError(message: string) {
   sessionStatus.dataset.state = 'error';
 }
 
-monitorBtn.addEventListener('click', () => {
+function openPicker() {
   if (!rfb || closePicker) return;
   if (!everConnected) return showSessionError('Still connecting, try again in a moment.');
   // The picker needs JVNC's additions to noVNC, applied by `npm install`.
@@ -398,24 +439,52 @@ monitorBtn.addEventListener('click', () => {
   const session = rfb;
   try {
     closePicker = openMonitorPicker({
-    rfb: session,
-    container: screen,
-    onPick: (region) => {
-      closePicker = null;
-      session.region = region;
-      setMonitorLabel(region);
-      rememberRegion(region);
-      session.focus();
-    },
-    onCancel: () => {
-      closePicker = null;
-      session.focus();
-    },
+      rfb: session,
+      container: screen,
+      savedViews: sessionServer()?.views ?? [],
+      canSave: Boolean(sessionServer()),
+      onSaveView: async (label, rect) => {
+        const view: SavedView = {
+          id: crypto.randomUUID(),
+          label,
+          x: rect.x,
+          y: rect.y,
+          width: rect.width,
+          height: rect.height,
+        };
+        await updateSessionViews([...(sessionServer()?.views ?? []), view]);
+        return view;
+      },
+      onDeleteView: async (id) => {
+        await updateSessionViews((sessionServer()?.views ?? []).filter((v) => v.id !== id));
+        setMonitorLabel(currentView);
+      },
+      onPick: (region) => {
+        closePicker = null;
+        showView(region);
+      },
+      onCancel: () => {
+        closePicker = null;
+        session.focus();
+      },
     });
   } catch (err) {
     closePicker = null;
     console.error('Monitor picker failed:', err);
     showSessionError(`Couldn't open the monitor picker: ${(err as Error).message}`);
+  }
+}
+
+viewSelect.addEventListener('change', () => {
+  const value = viewSelect.value;
+  if (value === 'pick') {
+    setMonitorLabel(currentView); // put the dropdown back while picking
+    openPicker();
+  } else if (value === 'all') {
+    showView(null);
+  } else if (value.startsWith('view:')) {
+    const view = sessionServer()?.views?.find((v) => `view:${v.id}` === value);
+    if (view) showView(view);
   }
 });
 
