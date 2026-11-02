@@ -1,6 +1,6 @@
 {
   "name": "jvnc",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "description": "A VNC viewer for Windows and macOS with single-monitor streaming",
   "main": "electron/main.cjs",
   "scripts": {
@@ -9,7 +9,8 @@
     "start": "npm run build && electron .",
     "typecheck": "tsc",
     "test": "node --test test/*.test.ts test/*.test.cjs",
-    "postinstall": "patch-package"
+    "postinstall": "patch-package",
+    "dist": "npm run build && electron-builder --publish never"
   },
   "repository": {
     "type": "git",
@@ -21,18 +22,80 @@
     "url": "https://github.com/bluejaywalk/jvnc/issues"
   },
   "homepage": "https://github.com/bluejaywalk/jvnc#readme",
-  "dependencies": {
-    "@novnc/novnc": "^1.7.0"
-  },
   "devDependencies": {
+    "@novnc/novnc": "^1.7.0",
     "concurrently": "^10.0.6",
     "cross-env": "^10.1.0",
     "electron": "^38.8.6",
+    "electron-builder": "^26.18.0",
     "patch-package": "^8.0.1",
     "typescript": "^5.9.3",
     "vite": "^7.3.7",
     "wait-on": "^9.5.1"
   },
   "productName": "JVNC",
-  "private": true
+  "private": true,
+  "build": {
+    "appId": "com.bluejaywalk.jvnc",
+    "productName": "JVNC",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "package.json"
+    ],
+    "npmRebuild": false,
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "JVNC-${version}-win-${arch}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "JVNC-${version}-win-${arch}-setup.${ext}"
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "category": "public.app-category.utilities",
+      "identity": null,
+      "artifactName": "JVNC-${version}-mac-${arch}.${ext}"
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "category": "Network"
+    }
+  }
 }
