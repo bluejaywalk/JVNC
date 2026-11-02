@@ -1,0 +1,36 @@
+{
+  "name": "jvnc",
+  "version": "0.1.0",
+  "description": "A VNC viewer for Windows and macOS with single-monitor streaming",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "dev": "concurrently -k -n vite,electron \"vite\" \"wait-on tcp:5173 && cross-env VITE_DEV_SERVER_URL=http://localhost:5173 electron .\"",
+    "build": "tsc && vite build",
+    "start": "npm run build && electron .",
+    "typecheck": "tsc",
+    "test": "node --test test/*.test.ts"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bluejaywalk/jvnc.git"
+  },
+  "author": "Jay",
+  "license": "UNLICENSED",
+  "bugs": {
+    "url": "https://github.com/bluejaywalk/jvnc/issues"
+  },
+  "homepage": "https://github.com/bluejaywalk/jvnc#readme",
+  "dependencies": {
+    "@novnc/novnc": "^1.7.0"
+  },
+  "devDependencies": {
+    "concurrently": "^10.0.6",
+    "cross-env": "^10.1.0",
+    "electron": "^38.8.6",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.7",
+    "wait-on": "^9.5.1"
+  },
+  "productName": "JVNC",
+  "private": true
+}

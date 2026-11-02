@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>JVNC</title>
+  </head>
+  <body>
+    <div id="app">
+      <section id="connect-view" class="view">
+        <form id="connect-form" class="card" autocomplete="off">
+          <h1>JVNC</h1>
+          <p class="subtitle">Connect to a VNC server</p>
+          <label>
+            Host
+            <input id="host" name="host" placeholder="192.168.1.20 or myhost:5901" required autofocus />
+          </label>
+          <label>
+            Port
+            <input id="port" name="port" type="number" min="1" max="65535" value="5900" />
+          </label>
+          <label>
+            Password
+            <input id="password" name="password" type="password" placeholder="Leave blank to be asked" />
+          </label>
+          <label class="checkbox">
+            <input id="view-only" type="checkbox" /> View only
+          </label>
+          <button id="connect-btn" type="submit">Connect</button>
+          <p id="connect-error" class="error" hidden></p>
+        </form>
+      </section>
+
+      <section id="session-view" class="view" hidden>
+        <header id="toolbar">
+          <span id="session-title">Connecting…</span>
+          <span id="session-status" class="status"></span>
+          <div class="spacer"></div>
+          <button id="cad-btn" title="Send Ctrl+Alt+Del">Ctrl+Alt+Del</button>
+          <label class="checkbox" title="Scale the remote screen to fit the window">
+            <input id="scale-toggle" type="checkbox" checked /> Fit to window
+          </label>
+          <button id="disconnect-btn" class="danger">Disconnect</button>
+        </header>
+        <div id="screen"></div>
+      </section>
+
+      <dialog id="password-dialog">
+        <form method="dialog" id="password-form">
+          <p id="password-prompt">This server needs a password.</p>
+          <input id="password-dialog-input" type="password" autofocus />
+          <div class="actions">
+            <button value="cancel" formnovalidate>Cancel</button>
+            <button value="ok" class="primary">OK</button>
+          </div>
+        </form>
+      </dialog>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
