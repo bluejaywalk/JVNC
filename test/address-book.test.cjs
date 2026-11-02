@@ -91,3 +91,33 @@ test('a password that cannot be decrypted reads as missing', () => {
   const other = { ...fakeSecrets(), decrypt: () => { throw new Error('wrong key'); } };
   assert.equal(new AddressBook(file, other).getPassword(id), null);
 });
+
+test('region: set, keep when absent, clear with null, reject junk', () => {
+  const book = new AddressBook(tmpFile(), fakeSecrets());
+  const { id } = book.save({ host: 'h', region: { x: 1920, y: 0, width: 1920, height: 1080, label: 'Monitor 2' } });
+  assert.deepEqual(book.list()[0].region, { x: 1920, y: 0, width: 1920, height: 1080, label: 'Monitor 2' });
+  book.save({ id, host: 'h', name: 'renamed' });
+  assert.equal(book.list()[0].region.x, 1920);
+  book.save({ id, host: 'h', region: null });
+  assert.equal(book.list()[0].region, undefined);
+  assert.throws(() => book.save({ id, host: 'h', region: { x: -1, y: 0, width: 5, height: 5 } }), /region/);
+  assert.throws(() => book.save({ id, host: 'h', region: { x: 0, y: 0, width: 0, height: 5 } }), /region/);
+});
+
+test('views: replace list, keep when absent, validate', () => {
+  const book = new AddressBook(tmpFile(), fakeSecrets());
+  const views = [
+    { id: 'a', label: ' Left half ', x: 0, y: 0, width: 960, height: 1080 },
+    { id: 'b', label: 'Chat', x: 3000, y: 100, width: 800, height: 900 },
+  ];
+  const { id } = book.save({ host: 'h', views });
+  assert.deepEqual(book.list()[0].views.map((v) => v.label), ['Left half', 'Chat']);
+  book.save({ id, host: 'h', name: 'renamed' });
+  assert.equal(book.list()[0].views.length, 2);
+  book.save({ id, host: 'h', views: [views[1]] });
+  assert.deepEqual(book.list()[0].views.map((v) => v.id), ['b']);
+  assert.throws(() => book.save({ id, host: 'h', views: [{ ...views[0], label: '' }] }), /name/);
+  assert.throws(() => book.save({ id, host: 'h', views: [views[0], views[0]] }), /id/);
+  assert.throws(() => book.save({ id, host: 'h', views: [{ ...views[0], width: 0 }] }), /region/);
+  assert.throws(() => book.save({ id, host: 'h', views: 'nope' }), /views/);
+});

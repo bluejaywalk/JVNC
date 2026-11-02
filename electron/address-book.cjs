@@ -6,6 +6,30 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 
 const FILE_VERSION = 1;
+const MAX_VIEWS = 50;
+
+function validRegion(r) {
+  const n = (v) => Number.isInteger(v) && v >= 0 && v <= 65535;
+  if (!r || !n(r.x) || !n(r.y) || !n(r.width) || !n(r.height) || !r.width || !r.height) {
+    throw new Error('Invalid monitor region.');
+  }
+  const out = { x: r.x, y: r.y, width: r.width, height: r.height };
+  if (typeof r.label === 'string' && r.label) out.label = r.label.slice(0, 100);
+  return out;
+}
+
+function validViews(views) {
+  if (!Array.isArray(views)) throw new Error('Invalid saved views.');
+  if (views.length > MAX_VIEWS) throw new Error(`A server can have at most ${MAX_VIEWS} saved views.`);
+  const ids = new Set();
+  return views.map((v) => {
+    if (typeof v?.id !== 'string' || !v.id || v.id.length > 64 || ids.has(v.id)) throw new Error('Invalid saved view id.');
+    ids.add(v.id);
+    const label = typeof v.label === 'string' ? v.label.trim().slice(0, 100) : '';
+    if (!label) throw new Error('A saved view needs a name.');
+    return { id: v.id, ...validRegion(v), label };
+  });
+}
 
 class AddressBook {
   /**
@@ -71,6 +95,11 @@ class AddressBook {
     server.host = host;
     server.port = port;
     server.viewOnly = Boolean(input.viewOnly);
+    // Chosen monitor/region: object = set, null = whole desktop, absent = keep.
+    if (input.region === null) delete server.region;
+    else if (input.region !== undefined) server.region = validRegion(input.region);
+    // Saved views (named areas): array = replace the list, absent = keep.
+    if (input.views !== undefined) server.views = validViews(input.views);
 
     if (typeof password === 'string' && password !== '') {
       if (!this.canStorePasswords()) {

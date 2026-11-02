@@ -7,8 +7,23 @@ interface TcpHandlers {
   onClose: () => void;
 }
 
+interface SavedRegion {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  label?: string;
+}
+
+interface SavedView extends SavedRegion {
+  id: string;
+  label: string;
+}
+
 interface SavedServer {
   id: string;
+  region?: SavedRegion;
+  views?: SavedView[];
   name: string;
   host: string;
   port: number;
@@ -24,6 +39,10 @@ interface SavedServerInput {
   host: string;
   port: number;
   viewOnly: boolean;
+  /** object = set, null = whole desktop, omitted = keep */
+  region?: SavedRegion | null;
+  /** array = replace the list, omitted = keep */
+  views?: SavedView[];
 }
 
 /** The API exposed by electron/preload.cjs. */

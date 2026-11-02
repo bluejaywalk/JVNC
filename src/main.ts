@@ -1,6 +1,8 @@
 import RFB from '@novnc/novnc';
 import { TcpChannel } from './tcp-channel';
 import { parseTarget } from './connection';
+import { openMonitorPicker, type PickedRegion } from './monitor-picker';
+import { regionFits } from './regions';
 import './styles.css';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -28,6 +30,8 @@ const screen = $('screen');
 const sessionTitle = $('session-title');
 const sessionStatus = $('session-status');
 const scaleToggle = $<HTMLInputElement>('scale-toggle');
+const viewSelect = $<HTMLSelectElement>('view-select');
+const bandwidth = $('bandwidth');
 const passwordDialog = $<HTMLDialogElement>('password-dialog');
 const passwordDialogInput = $<HTMLInputElement>('password-dialog-input');
 const passwordPrompt = $('password-prompt');
@@ -36,6 +40,9 @@ let rfb: RFB | null = null;
 let channel: TcpChannel | null = null;
 let everConnected = false;
 let userDisconnected = false;
+let sessionServerId: string | null = null;
+let closePicker: (() => void) | null = null;
+let bandwidthTimer: number | undefined;
 
 // Address book state
 let servers: SavedServer[] = [];
@@ -161,6 +168,88 @@ function askPassword(message: string): Promise<string | null> {
   });
 }
 
+// What the session is currently showing (null = whole desktop).
+let currentView: (PickedRegion | SavedRegion) | null = null;
+
+const sessionServer = () => servers.find((s) => s.id === sessionServerId) ?? null;
+const sameArea = (a: SavedRegion, b: SavedRegion) =>
+  a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
+
+/** Rebuild the toolbar's view dropdown: whole desktop, saved views, current area, picker. */
+function setMonitorLabel(region: (PickedRegion | SavedRegion) | null) {
+  currentView = region;
+  const views = sessionServer()?.views ?? [];
+  const match = region ? views.find((v) => sameArea(v, region) && v.label === region.label) : undefined;
+
+  const opts: HTMLOptionElement[] = [new Option('Whole desktop', 'all')];
+  if (views.length) {
+    const group = document.createElement('optgroup');
+    group.label = 'Saved views';
+    for (const v of views) group.append(new Option(v.label, `view:${v.id}`));
+    opts.push(group as unknown as HTMLOptionElement);
+  }
+  if (region && !match) opts.push(new Option(`Showing: ${region.label || 'Custom area'}`, 'current'));
+  opts.push(new Option('Choose monitor or area…', 'pick'));
+  viewSelect.replaceChildren(...opts);
+  viewSelect.value = !region ? 'all' : match ? `view:${match.id}` : 'current';
+}
+
+function showView(region: (PickedRegion | SavedRegion) | null) {
+  if (!rfb) return;
+  rfb.region = region;
+  setMonitorLabel(region);
+  rememberRegion(region);
+  rfb.focus();
+}
+
+async function updateSessionViews(views: SavedView[]) {
+  const server = sessionServer();
+  if (!server) throw new Error('Save this server first to keep views.');
+  const { id, name, host, port, viewOnly } = server;
+  const saved = await window.jvnc.servers.save({ id, name, host, port, viewOnly, views }, undefined);
+  servers = servers.map((s) => (s.id === saved.id ? saved : s));
+}
+
+function formatRate(bytesPerSec: number): string {
+  if (bytesPerSec < 1024) return `↓ ${bytesPerSec.toFixed(0)} B/s`;
+  if (bytesPerSec < 1024 * 1024) return `↓ ${(bytesPerSec / 1024).toFixed(0)} KB/s`;
+  return `↓ ${(bytesPerSec / 1024 / 1024).toFixed(1)} MB/s`;
+}
+
+function startBandwidthMeter(ch: TcpChannel) {
+  stopBandwidthMeter();
+  let last = ch.bytesReceived;
+  let lastTime = performance.now();
+  bandwidthTimer = window.setInterval(() => {
+    const now = performance.now();
+    const rate = ((ch.bytesReceived - last) * 1000) / (now - lastTime);
+    last = ch.bytesReceived;
+    lastTime = now;
+    bandwidth.textContent = formatRate(rate);
+  }, 1000);
+}
+
+function stopBandwidthMeter() {
+  window.clearInterval(bandwidthTimer);
+  bandwidth.textContent = '';
+}
+
+/** Remember the chosen monitor for a saved server. */
+function rememberRegion(region: (PickedRegion | SavedRegion) | null) {
+  const server = servers.find((s) => s.id === sessionServerId);
+  if (!server) return;
+  const { id, name, host, port, viewOnly } = server;
+  window.jvnc.servers
+    .save(
+      { id, name, host, port, viewOnly, region: region && { x: region.x, y: region.y, width: region.width, height: region.height, label: region.label } },
+      undefined,
+    )
+    .then((saved) => {
+      servers = servers.map((s) => (s.id === saved.id ? saved : s));
+    })
+    .catch((err) => console.warn('Could not save monitor choice:', err));
+}
+
 async function connect() {
   const { host, port } = parseTarget(hostInput.value, portInput.value);
   if (!host) {
@@ -169,6 +258,7 @@ async function connect() {
   }
 
   const server = selected();
+  sessionServerId = server?.id ?? null;
   let password = passwordInput.value;
   passwordToSave = null;
   if (password && server && savePasswordInput.checked) {
@@ -191,9 +281,22 @@ async function connect() {
   rfb.scaleViewport = scaleToggle.checked;
   rfb.background = '#0d0e11';
   rfb.focusOnClick = true;
+  // Reuse this server's chosen monitor; checked against the real desktop
+  // size once connected.
+  if (server?.region) rfb.region = server.region;
+  setMonitorLabel(server?.region ?? null);
+  startBandwidthMeter(channel);
 
   rfb.addEventListener('connect', () => {
     everConnected = true;
+    if (rfb?.region) {
+      const { width, height } = rfb.desktopSize;
+      if (!regionFits(rfb.region, width, height)) {
+        // The remote desktop changed shape since this was saved.
+        rfb.region = null;
+        setMonitorLabel(null);
+      }
+    }
     if (server) window.jvnc.servers.markConnected(server.id).catch(() => {});
     if (passwordToSave) {
       // Only store a password once the server has accepted it.
@@ -252,6 +355,9 @@ async function connect() {
     const clean = (e as CustomEvent<{ clean: boolean }>).detail.clean;
     const socketError = channel?.error;
     const authError = connectError.textContent;
+    closePicker?.();
+    closePicker = null;
+    stopBandwidthMeter();
     rfb = null;
     channel = null;
     screen.replaceChildren();
@@ -316,6 +422,70 @@ $('disconnect-btn').addEventListener('click', () => {
 $('cad-btn').addEventListener('click', () => {
   rfb?.sendCtrlAltDel();
   rfb?.focus();
+});
+
+function showSessionError(message: string) {
+  sessionStatus.textContent = message;
+  sessionStatus.dataset.state = 'error';
+}
+
+function openPicker() {
+  if (!rfb || closePicker) return;
+  if (!everConnected) return showSessionError('Still connecting, try again in a moment.');
+  // The picker needs JVNC's additions to noVNC, applied by `npm install`.
+  if (!('desktopSize' in rfb)) {
+    return showSessionError('Monitor picking needs the noVNC patch. Close JVNC, run "npm install", then start it again.');
+  }
+  const session = rfb;
+  try {
+    closePicker = openMonitorPicker({
+      rfb: session,
+      container: screen,
+      savedViews: sessionServer()?.views ?? [],
+      canSave: Boolean(sessionServer()),
+      onSaveView: async (label, rect) => {
+        const view: SavedView = {
+          id: crypto.randomUUID(),
+          label,
+          x: rect.x,
+          y: rect.y,
+          width: rect.width,
+          height: rect.height,
+        };
+        await updateSessionViews([...(sessionServer()?.views ?? []), view]);
+        return view;
+      },
+      onDeleteView: async (id) => {
+        await updateSessionViews((sessionServer()?.views ?? []).filter((v) => v.id !== id));
+        setMonitorLabel(currentView);
+      },
+      onPick: (region) => {
+        closePicker = null;
+        showView(region);
+      },
+      onCancel: () => {
+        closePicker = null;
+        session.focus();
+      },
+    });
+  } catch (err) {
+    closePicker = null;
+    console.error('Monitor picker failed:', err);
+    showSessionError(`Couldn't open the monitor picker: ${(err as Error).message}`);
+  }
+}
+
+viewSelect.addEventListener('change', () => {
+  const value = viewSelect.value;
+  if (value === 'pick') {
+    setMonitorLabel(currentView); // put the dropdown back while picking
+    openPicker();
+  } else if (value === 'all') {
+    showView(null);
+  } else if (value.startsWith('view:')) {
+    const view = sessionServer()?.views?.find((v) => `view:${v.id}` === value);
+    if (view) showView(view);
+  }
 });
 
 scaleToggle.addEventListener('change', () => {

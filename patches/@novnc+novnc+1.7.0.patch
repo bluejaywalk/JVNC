@@ -1,0 +1,162 @@
+diff --git a/node_modules/@novnc/novnc/core/rfb.js b/node_modules/@novnc/novnc/core/rfb.js
+index 80011e4..6f0aee5 100644
+--- a/node_modules/@novnc/novnc/core/rfb.js
++++ b/node_modules/@novnc/novnc/core/rfb.js
+@@ -149,6 +149,11 @@ export default class RFB extends EventTargetMixin {
+         this._supportsSetDesktopSize = false;
+         this._screenID = 0;
+         this._screenFlags = 0;
++
++        // JVNC: monitor layout reported by the server (ExtendedDesktopSize),
++        // and the region of the desktop the user chose to view and stream.
++        this._screens = [];
++        this._region = null;
+         this._pendingRemoteResize = false;
+         this._lastResize = 0;
+ 
+@@ -413,6 +418,40 @@ export default class RFB extends EventTargetMixin {
+         }
+     }
+ 
++    // JVNC: size of the whole remote desktop in pixels.
++    get desktopSize() { return { width: this._fbWidth, height: this._fbHeight }; }
++
++    // JVNC: monitors reported by the server, [{ id, x, y, width, height }].
++    // Empty if the server doesn't support ExtendedDesktopSize.
++    get screens() { return this._screens.map(s => ({ ...s })); }
++
++    // JVNC: the part of the remote desktop being shown and streamed, or null
++    // for the whole desktop. Only this rectangle is requested from the
++    // server, so the rest of the desktop costs no bandwidth.
++    get region() { return this._region ? { ...this._region } : null; }
++    set region(rect) {
++        this._region = rect ? {
++            x: Math.max(0, Math.floor(rect.x)),
++            y: Math.max(0, Math.floor(rect.y)),
++            width: Math.max(1, Math.floor(rect.width)),
++            height: Math.max(1, Math.floor(rect.height)),
++        } : null;
++
++        if (this._rfbConnectionState !== 'connected') { return; }
++
++        this._updateClip();
++        this._updateScale();
++        this._saveExpectedClientSize();
++
++        // Ask for a full refresh of the new area; the incremental loop
++        // carries on from there with the new rectangle. Servers merge a
++        // request that arrives while another is pending (libvncserver,
++        // TightVNC and TigerVNC all do), so this doesn't start a second loop.
++        this._updateContinuousUpdates();
++        const r = this._updateRect();
++        RFB.messages.fbUpdateRequest(this._sock, false, r.x, r.y, r.width, r.height);
++    }
++
+     // ===== PUBLIC METHODS =====
+ 
+     disconnect() {
+@@ -745,6 +784,19 @@ export default class RFB extends EventTargetMixin {
+         const curClip = this._display.clipViewport;
+         let newClip = this._clipViewport;
+ 
++        // JVNC: show only the chosen region, positioned over that part of
++        // the framebuffer. Mouse coordinates follow via the viewport offset.
++        if (this._region) {
++            if (!curClip) { this._display.clipViewport = true; }
++            const r = this._updateRect();
++            this._display.viewportChangeSize(r.width, r.height);
++            const vp = this._display._viewportLoc;
++            this._display.viewportChangePos(r.x - vp.x, r.y - vp.y);
++            this._setClippingViewport(false);
++            if (!curClip) { this._saveExpectedClientSize(); }
++            return;
++        }
++
+         if (this._scaleViewport) {
+             // Disable viewport clipping if we are scaling
+             newClip = false;
+@@ -2219,7 +2271,10 @@ export default class RFB extends EventTargetMixin {
+ 
+         RFB.messages.pixelFormat(this._sock, this._fbDepth, true);
+         this._sendEncodings();
+-        RFB.messages.fbUpdateRequest(this._sock, false, 0, 0, this._fbWidth, this._fbHeight);
++        {
++            const r = this._updateRect();
++            RFB.messages.fbUpdateRequest(this._sock, false, r.x, r.y, r.width, r.height);
++        }
+ 
+         this._updateConnectionState('connected');
+         return true;
+@@ -2569,8 +2624,9 @@ export default class RFB extends EventTargetMixin {
+             case 0:  // FramebufferUpdate
+                 ret = this._framebufferUpdate();
+                 if (ret && !this._enabledContinuousUpdates) {
+-                    RFB.messages.fbUpdateRequest(this._sock, true, 0, 0,
+-                                                 this._fbWidth, this._fbHeight);
++                    const r = this._updateRect();
++                    RFB.messages.fbUpdateRequest(this._sock, true, r.x, r.y,
++                                                 r.width, r.height);
+                 }
+                 return ret;
+ 
+@@ -2906,19 +2962,24 @@ export default class RFB extends EventTargetMixin {
+         this._sock.rQskipBytes(1);  // number-of-screens
+         this._sock.rQskipBytes(3);  // padding
+ 
++        // JVNC: keep every screen, not just the first, so the user can pick one.
++        const screens = [];
+         for (let i = 0; i < numberOfScreens; i += 1) {
++            const id = this._sock.rQshift32();
++            const x = this._sock.rQshift16();
++            const y = this._sock.rQshift16();
++            const width = this._sock.rQshift16();
++            const height = this._sock.rQshift16();
++            const flags = this._sock.rQshift32();
+             // Save the id and flags of the first screen
+             if (i === 0) {
+-                this._screenID = this._sock.rQshift32();    // id
+-                this._sock.rQskipBytes(2);                  // x-position
+-                this._sock.rQskipBytes(2);                  // y-position
+-                this._sock.rQskipBytes(2);                  // width
+-                this._sock.rQskipBytes(2);                  // height
+-                this._screenFlags = this._sock.rQshift32(); // flags
+-            } else {
+-                this._sock.rQskipBytes(16);
++                this._screenID = id;
++                this._screenFlags = flags;
+             }
++            screens.push({ id, x, y, width, height });
+         }
++        this._screens = screens;
++        this.dispatchEvent(new CustomEvent("screens", { detail: { screens: this.screens } }));
+ 
+         /*
+          * The x-position indicates the reason for the change:
+@@ -2992,11 +3053,25 @@ export default class RFB extends EventTargetMixin {
+         }
+     }
+ 
++    // JVNC: the rectangle to ask the server for: the chosen region clamped
++    // to the framebuffer, or the whole framebuffer.
++    _updateRect() {
++        const full = { x: 0, y: 0, width: this._fbWidth, height: this._fbHeight };
++        const r = this._region;
++        if (!r) { return full; }
++        const x = Math.min(r.x, Math.max(0, this._fbWidth - 1));
++        const y = Math.min(r.y, Math.max(0, this._fbHeight - 1));
++        const width = Math.max(1, Math.min(r.width, this._fbWidth - x));
++        const height = Math.max(1, Math.min(r.height, this._fbHeight - y));
++        return { x, y, width, height };
++    }
++
+     _updateContinuousUpdates() {
+         if (!this._enabledContinuousUpdates) { return; }
+ 
+-        RFB.messages.enableContinuousUpdates(this._sock, true, 0, 0,
+-                                             this._fbWidth, this._fbHeight);
++        const r = this._updateRect();
++        RFB.messages.enableContinuousUpdates(this._sock, true, r.x, r.y,
++                                             r.width, r.height);
+     }
+ 
+     // Handle resize-messages from the server

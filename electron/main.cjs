@@ -127,6 +127,21 @@ ipcMain.handle('servers:remove', wrap((id) => addressBook.remove(id)));
 ipcMain.handle('servers:password', wrap((id) => addressBook.getPassword(id)));
 ipcMain.handle('servers:connected', wrap((id) => addressBook.markConnected(id)));
 
+// One copy of the app at a time. A second copy would share the same data
+// folder, which makes Chromium log "Unable to move the cache: Access is
+// denied" on Windows and could race on servers.json. Opening JVNC again
+// just brings the existing window forward.
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    const win = BrowserWindow.getAllWindows()[0];
+    if (!win) return;
+    if (win.isMinimized()) win.restore();
+    win.focus();
+  });
+}
+
 app.whenReady().then(() => {
   addressBook = new AddressBook(path.join(app.getPath('userData'), 'servers.json'), secrets);
   createWindow();
