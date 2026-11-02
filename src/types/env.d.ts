@@ -7,8 +7,17 @@ interface TcpHandlers {
   onClose: () => void;
 }
 
+interface SavedRegion {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  label?: string;
+}
+
 interface SavedServer {
   id: string;
+  region?: SavedRegion;
   name: string;
   host: string;
   port: number;
@@ -24,6 +33,8 @@ interface SavedServerInput {
   host: string;
   port: number;
   viewOnly: boolean;
+  /** object = set, null = whole desktop, omitted = keep */
+  region?: SavedRegion | null;
 }
 
 /** The API exposed by electron/preload.cjs. */

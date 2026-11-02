@@ -20,6 +20,9 @@ export class TcpChannel {
   onerror: Handler = null;
   onclose: Handler<CloseEvent | { code: number; reason: string; wasClean: boolean }> = null;
 
+  /** Total bytes received from the server, for the bandwidth readout. */
+  bytesReceived = 0;
+
   private id: number;
   private lastError = '';
 
@@ -30,6 +33,7 @@ export class TcpChannel {
         this.onopen?.(new Event('open'));
       },
       onData: (data) => {
+        this.bytesReceived += data.byteLength;
         // Copy into a standalone ArrayBuffer (the IPC buffer may be a view).
         const buf = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer;
         this.onmessage?.({ data: buf });

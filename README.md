@@ -6,15 +6,17 @@ plus an address book of saved servers.
 
 ## Status
 
-**v0.2 — viewer + address book.** Connect to a VNC server (tested against
-standard VNC password auth, as used by TightVNC), view it, and control it with
-mouse and keyboard. Save servers in the sidebar; double-click one to connect.
+**v0.3 — viewer, address book and single-monitor mode.** Connect to a VNC
+server (tested against standard VNC password auth, as used by TightVNC), view
+it, and control it with mouse and keyboard. Save servers in the sidebar;
+double-click one to connect. Pick one monitor of a multi-monitor machine and
+only that monitor is streamed.
 
 Roadmap:
 
 1. ~~Basic viewer~~
 2. ~~Address book with passwords encrypted by the OS keychain~~
-3. Single-monitor mode that asks the server for only the chosen monitor's area
+3. ~~Single-monitor mode that asks the server for only the chosen monitor's area~~
 4. Windows `.exe` and macOS `.app` builds via GitHub Actions
 
 ## Running it
@@ -52,3 +54,25 @@ Passwords in that file are encrypted with Electron's `safeStorage`, which uses
 the macOS Keychain or Windows DPAPI, so the file is useless on another machine
 or user account. A password is only stored after the server accepts it. On
 Linux without a real keyring, password saving is turned off.
+
+## Single-monitor mode
+
+While connected, click **Monitor** in the toolbar. You'll see the whole remote
+desktop with a box over each monitor:
+
+- If the server reports its monitors (TigerVNC and other servers with the
+  ExtendedDesktopSize extension do), those are shown.
+- Otherwise (TightVNC, x11vnc) JVNC guesses from the desktop's shape, for
+  example 3840×1080 → two 1920×1080 monitors side by side. Change the
+  **Layout** dropdown if the guess is wrong.
+- Or drag anywhere to draw your own area.
+
+Pick one and JVNC shows only that area, scaled to the window, and asks the
+server for updates to that area only, so the other monitors cost no bandwidth.
+The toolbar shows the live download rate so you can see the difference. The
+choice is remembered per saved server.
+
+This needs small additions to noVNC (requesting a sub-rectangle, a cropped
+viewport, and keeping the full monitor list). They live in
+[`patches/@novnc+novnc+1.7.0.patch`](patches/@novnc+novnc+1.7.0.patch) and are
+applied automatically by `npm install` via `patch-package`.

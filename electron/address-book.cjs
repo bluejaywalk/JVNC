@@ -7,6 +7,16 @@ const crypto = require('node:crypto');
 
 const FILE_VERSION = 1;
 
+function validRegion(r) {
+  const n = (v) => Number.isInteger(v) && v >= 0 && v <= 65535;
+  if (!r || !n(r.x) || !n(r.y) || !n(r.width) || !n(r.height) || !r.width || !r.height) {
+    throw new Error('Invalid monitor region.');
+  }
+  const out = { x: r.x, y: r.y, width: r.width, height: r.height };
+  if (typeof r.label === 'string' && r.label) out.label = r.label.slice(0, 100);
+  return out;
+}
+
 class AddressBook {
   /**
    * @param {string} filePath where the JSON lives
@@ -71,6 +81,9 @@ class AddressBook {
     server.host = host;
     server.port = port;
     server.viewOnly = Boolean(input.viewOnly);
+    // Chosen monitor/region: object = set, null = whole desktop, absent = keep.
+    if (input.region === null) delete server.region;
+    else if (input.region !== undefined) server.region = validRegion(input.region);
 
     if (typeof password === 'string' && password !== '') {
       if (!this.canStorePasswords()) {

@@ -1,6 +1,8 @@
 import RFB from '@novnc/novnc';
 import { TcpChannel } from './tcp-channel';
 import { parseTarget } from './connection';
+import { openMonitorPicker, type PickedRegion } from './monitor-picker';
+import { regionFits } from './regions';
 import './styles.css';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -28,6 +30,8 @@ const screen = $('screen');
 const sessionTitle = $('session-title');
 const sessionStatus = $('session-status');
 const scaleToggle = $<HTMLInputElement>('scale-toggle');
+const monitorBtn = $<HTMLButtonElement>('monitor-btn');
+const bandwidth = $('bandwidth');
 const passwordDialog = $<HTMLDialogElement>('password-dialog');
 const passwordDialogInput = $<HTMLInputElement>('password-dialog-input');
 const passwordPrompt = $('password-prompt');
@@ -36,6 +40,9 @@ let rfb: RFB | null = null;
 let channel: TcpChannel | null = null;
 let everConnected = false;
 let userDisconnected = false;
+let sessionServerId: string | null = null;
+let closePicker: (() => void) | null = null;
+let bandwidthTimer: number | undefined;
 
 // Address book state
 let servers: SavedServer[] = [];
@@ -161,6 +168,47 @@ function askPassword(message: string): Promise<string | null> {
   });
 }
 
+function setMonitorLabel(region: { label?: string } | null) {
+  monitorBtn.textContent = `Monitor: ${region ? region.label || 'Custom area' : 'Whole desktop'}`;
+}
+
+function formatRate(bytesPerSec: number): string {
+  if (bytesPerSec < 1024) return `↓ ${bytesPerSec.toFixed(0)} B/s`;
+  if (bytesPerSec < 1024 * 1024) return `↓ ${(bytesPerSec / 1024).toFixed(0)} KB/s`;
+  return `↓ ${(bytesPerSec / 1024 / 1024).toFixed(1)} MB/s`;
+}
+
+function startBandwidthMeter(ch: TcpChannel) {
+  stopBandwidthMeter();
+  let last = ch.bytesReceived;
+  let lastTime = performance.now();
+  bandwidthTimer = window.setInterval(() => {
+    const now = performance.now();
+    const rate = ((ch.bytesReceived - last) * 1000) / (now - lastTime);
+    last = ch.bytesReceived;
+    lastTime = now;
+    bandwidth.textContent = formatRate(rate);
+  }, 1000);
+}
+
+function stopBandwidthMeter() {
+  window.clearInterval(bandwidthTimer);
+  bandwidth.textContent = '';
+}
+
+/** Remember the chosen monitor for a saved server. */
+function rememberRegion(region: PickedRegion | null) {
+  const server = servers.find((s) => s.id === sessionServerId);
+  if (!server) return;
+  const { id, name, host, port, viewOnly } = server;
+  window.jvnc.servers
+    .save({ id, name, host, port, viewOnly, region }, undefined)
+    .then((saved) => {
+      servers = servers.map((s) => (s.id === saved.id ? saved : s));
+    })
+    .catch((err) => console.warn('Could not save monitor choice:', err));
+}
+
 async function connect() {
   const { host, port } = parseTarget(hostInput.value, portInput.value);
   if (!host) {
@@ -169,6 +217,7 @@ async function connect() {
   }
 
   const server = selected();
+  sessionServerId = server?.id ?? null;
   let password = passwordInput.value;
   passwordToSave = null;
   if (password && server && savePasswordInput.checked) {
@@ -191,9 +240,22 @@ async function connect() {
   rfb.scaleViewport = scaleToggle.checked;
   rfb.background = '#0d0e11';
   rfb.focusOnClick = true;
+  // Reuse this server's chosen monitor; checked against the real desktop
+  // size once connected.
+  if (server?.region) rfb.region = server.region;
+  setMonitorLabel(server?.region ?? null);
+  startBandwidthMeter(channel);
 
   rfb.addEventListener('connect', () => {
     everConnected = true;
+    if (rfb?.region) {
+      const { width, height } = rfb.desktopSize;
+      if (!regionFits(rfb.region, width, height)) {
+        // The remote desktop changed shape since this was saved.
+        rfb.region = null;
+        setMonitorLabel(null);
+      }
+    }
     if (server) window.jvnc.servers.markConnected(server.id).catch(() => {});
     if (passwordToSave) {
       // Only store a password once the server has accepted it.
@@ -252,6 +314,9 @@ async function connect() {
     const clean = (e as CustomEvent<{ clean: boolean }>).detail.clean;
     const socketError = channel?.error;
     const authError = connectError.textContent;
+    closePicker?.();
+    closePicker = null;
+    stopBandwidthMeter();
     rfb = null;
     channel = null;
     screen.replaceChildren();
@@ -316,6 +381,26 @@ $('disconnect-btn').addEventListener('click', () => {
 $('cad-btn').addEventListener('click', () => {
   rfb?.sendCtrlAltDel();
   rfb?.focus();
+});
+
+monitorBtn.addEventListener('click', () => {
+  if (!rfb || closePicker || !everConnected) return;
+  const session = rfb;
+  closePicker = openMonitorPicker({
+    rfb: session,
+    container: screen,
+    onPick: (region) => {
+      closePicker = null;
+      session.region = region;
+      setMonitorLabel(region);
+      rememberRegion(region);
+      session.focus();
+    },
+    onCancel: () => {
+      closePicker = null;
+      session.focus();
+    },
+  });
 });
 
 scaleToggle.addEventListener('change', () => {
