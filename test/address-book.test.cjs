@@ -1,0 +1,93 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { AddressBook } = require('../electron/address-book.cjs');
+
+// Reversible fake "keychain" so tests can check what is stored on disk.
+const fakeSecrets = (available = true) => ({
+  isAvailable: () => available,
+  encrypt: (s) => Buffer.from(`enc:${s}`),
+  decrypt: (b) => {
+    const s = b.toString();
+    if (!s.startsWith('enc:')) throw new Error('bad');
+    return s.slice(4);
+  },
+});
+
+const tmpFile = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'jvnc-')), 'servers.json');
+
+test('saves, lists without passwords, and reloads from disk', () => {
+  const file = tmpFile();
+  const book = new AddressBook(file, fakeSecrets());
+  const saved = book.save({ name: 'Office', host: ' 10.0.0.5 ', port: 5901, viewOnly: true }, 'hunter2');
+  assert.equal(saved.host, '10.0.0.5');
+  assert.equal(saved.hasPassword, true);
+  assert.equal('password' in saved, false);
+
+  const raw = fs.readFileSync(file, 'utf8');
+  assert.ok(!raw.includes('hunter2'), 'plaintext password must not be on disk');
+
+  const reloaded = new AddressBook(file, fakeSecrets());
+  assert.equal(reloaded.list().length, 1);
+  assert.equal(reloaded.getPassword(saved.id), 'hunter2');
+});
+
+test('password: undefined keeps, null forgets, string replaces', () => {
+  const book = new AddressBook(tmpFile(), fakeSecrets());
+  const { id } = book.save({ host: 'h' }, 'one');
+  book.save({ id, host: 'h', name: 'renamed' }, undefined);
+  assert.equal(book.getPassword(id), 'one');
+  assert.equal(book.list()[0].name, 'renamed');
+  book.save({ id, host: 'h' }, 'two');
+  assert.equal(book.getPassword(id), 'two');
+  book.save({ id, host: 'h' }, null);
+  assert.equal(book.getPassword(id), null);
+  assert.equal(book.list()[0].hasPassword, false);
+});
+
+test('name defaults to host and port defaults to 5900', () => {
+  const book = new AddressBook(tmpFile(), fakeSecrets());
+  const s = book.save({ host: 'myhost', port: '' });
+  assert.equal(s.name, 'myhost');
+  assert.equal(s.port, 5900);
+});
+
+test('rejects missing host and bad port', () => {
+  const book = new AddressBook(tmpFile(), fakeSecrets());
+  assert.throws(() => book.save({ host: '  ' }), /host/);
+  assert.throws(() => book.save({ host: 'h', port: 70000 }), /port/);
+});
+
+test('refuses to store a password without a keychain, but still saves without one', () => {
+  const book = new AddressBook(tmpFile(), fakeSecrets(false));
+  assert.throws(() => book.save({ host: 'h' }, 'pw'), /keychain/);
+  assert.equal(book.list().length, 0);
+  book.save({ host: 'h' });
+  assert.equal(book.list().length, 1);
+});
+
+test('remove deletes a server', () => {
+  const book = new AddressBook(tmpFile(), fakeSecrets());
+  const { id } = book.save({ host: 'a' });
+  book.save({ host: 'b' });
+  book.remove(id);
+  assert.deepEqual(book.list().map((s) => s.host), ['b']);
+});
+
+test('an unreadable file is backed up, not overwritten', () => {
+  const file = tmpFile();
+  fs.writeFileSync(file, '{not json');
+  const book = new AddressBook(file, fakeSecrets());
+  assert.equal(book.list().length, 0);
+  const backups = fs.readdirSync(path.dirname(file)).filter((f) => f.includes('.corrupt-'));
+  assert.equal(backups.length, 1);
+});
+
+test('a password that cannot be decrypted reads as missing', () => {
+  const file = tmpFile();
+  const { id } = new AddressBook(file, fakeSecrets()).save({ host: 'h' }, 'pw');
+  const other = { ...fakeSecrets(), decrypt: () => { throw new Error('wrong key'); } };
+  assert.equal(new AddressBook(file, other).getPassword(id), null);
+});

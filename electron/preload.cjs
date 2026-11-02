@@ -13,8 +13,21 @@ ipcRenderer.on('tcp:close', (_e, id) => {
   for (const map of Object.values(listeners)) map.delete(id);
 });
 
+const call = async (channel, ...args) => {
+  const res = await ipcRenderer.invoke(channel, ...args);
+  if (res.error) throw new Error(res.error);
+  return res.ok;
+};
+
 contextBridge.exposeInMainWorld('jvnc', {
   platform: process.platform,
+  servers: {
+    list: () => call('servers:list'),
+    save: (server, password) => call('servers:save', server, password),
+    remove: (id) => call('servers:remove', id),
+    password: (id) => call('servers:password', id),
+    markConnected: (id) => call('servers:connected', id),
+  },
   tcp: {
     // Handlers are registered before the socket exists, so no event can be missed.
     open(host, port, handlers) {

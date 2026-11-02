@@ -12,27 +12,52 @@
   <body>
     <div id="app">
       <section id="connect-view" class="view">
-        <form id="connect-form" class="card" autocomplete="off">
-          <h1>JVNC</h1>
-          <p class="subtitle">Connect to a VNC server</p>
-          <label>
-            Host
-            <input id="host" name="host" placeholder="192.168.1.20 or myhost:5901" required autofocus />
-          </label>
-          <label>
-            Port
-            <input id="port" name="port" type="number" min="1" max="65535" value="5900" />
-          </label>
-          <label>
-            Password
-            <input id="password" name="password" type="password" placeholder="Leave blank to be asked" />
-          </label>
-          <label class="checkbox">
-            <input id="view-only" type="checkbox" /> View only
-          </label>
-          <button id="connect-btn" type="submit">Connect</button>
-          <p id="connect-error" class="error" hidden></p>
-        </form>
+        <aside id="sidebar">
+          <header>
+            <h2>Servers</h2>
+            <button id="new-server-btn" title="Add a new server">+ New</button>
+          </header>
+          <ul id="server-list"></ul>
+          <p id="server-list-empty" class="muted">No saved servers yet. Fill in the form and press Save.</p>
+        </aside>
+        <main id="form-pane">
+          <form id="connect-form" class="card" autocomplete="off">
+            <h1 id="form-title">New connection</h1>
+            <label>
+              Name
+              <input id="name" name="name" placeholder="Office PC (optional)" />
+            </label>
+            <label>
+              Host
+              <input id="host" name="host" placeholder="192.168.1.20 or myhost:5901" required autofocus />
+            </label>
+            <label>
+              Port
+              <input id="port" name="port" type="number" min="1" max="65535" value="5900" />
+            </label>
+            <label>
+              Password
+              <input id="password" name="password" type="password" placeholder="Leave blank to be asked" />
+            </label>
+            <div class="row">
+              <label class="checkbox" id="save-password-label">
+                <input id="save-password" type="checkbox" checked /> Save password
+              </label>
+              <button id="forget-password-btn" type="button" class="link" hidden>Forget saved password</button>
+            </div>
+            <label class="checkbox">
+              <input id="view-only" type="checkbox" /> View only
+            </label>
+            <div class="actions">
+              <button id="delete-btn" type="button" class="danger" hidden>Delete</button>
+              <div class="spacer"></div>
+              <button id="save-btn" type="button">Save</button>
+              <button id="connect-btn" type="submit">Connect</button>
+            </div>
+            <p id="form-note" class="muted" hidden></p>
+            <p id="connect-error" class="error" hidden></p>
+          </form>
+        </main>
       </section>
 
       <section id="session-view" class="view" hidden>
