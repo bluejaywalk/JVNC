@@ -383,10 +383,21 @@ $('cad-btn').addEventListener('click', () => {
   rfb?.focus();
 });
 
+function showSessionError(message: string) {
+  sessionStatus.textContent = message;
+  sessionStatus.dataset.state = 'error';
+}
+
 monitorBtn.addEventListener('click', () => {
-  if (!rfb || closePicker || !everConnected) return;
+  if (!rfb || closePicker) return;
+  if (!everConnected) return showSessionError('Still connecting, try again in a moment.');
+  // The picker needs JVNC's additions to noVNC, applied by `npm install`.
+  if (!('desktopSize' in rfb)) {
+    return showSessionError('Monitor picking needs the noVNC patch. Close JVNC, run "npm install", then start it again.');
+  }
   const session = rfb;
-  closePicker = openMonitorPicker({
+  try {
+    closePicker = openMonitorPicker({
     rfb: session,
     container: screen,
     onPick: (region) => {
@@ -400,7 +411,12 @@ monitorBtn.addEventListener('click', () => {
       closePicker = null;
       session.focus();
     },
-  });
+    });
+  } catch (err) {
+    closePicker = null;
+    console.error('Monitor picker failed:', err);
+    showSessionError(`Couldn't open the monitor picker: ${(err as Error).message}`);
+  }
 });
 
 scaleToggle.addEventListener('change', () => {
