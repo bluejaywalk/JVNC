@@ -39,9 +39,12 @@ the first time. If macOS says the app "is damaged", run
 
 Every push and pull request builds the apps; the files are attached to the
 workflow run under **Actions**. To publish a release, bump `version` in
-`package.json`, then create a tag such as `v0.3.0` (for example, **Releases →
-Draft a new release → Choose a tag → v0.3.0**). The workflow builds and attaches
-the Windows and macOS files to that release.
+`package.json` and merge it, then on GitHub go to **Releases → Draft a new
+release**, create a tag such as `0.4.0`, and publish. The workflow builds the
+apps and attaches the installers to that release about five minutes later.
+
+To add installers to a release that doesn't have them, go to **Actions →
+Build → Run workflow** and enter the release's tag.
 
 To build locally for the computer you're on: `npm run dist` (output in
 `release/`).
