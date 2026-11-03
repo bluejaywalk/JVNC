@@ -1,22 +1,35 @@
 name: Build
 
 # Tests every push and PR, and builds the Windows and macOS apps.
-# Pushing a tag like v0.3.0 also publishes those builds as a GitHub release.
+# Publishing a GitHub release (any tag name, e.g. 0.3.0 or v0.3.0) builds
+# the apps and attaches the installers to that release.
 on:
   push:
     branches: [main]
-    tags: ['v*']
   pull_request:
+  release:
+    types: [published]
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Attach builds to this existing release tag (leave empty to only build)'
+        required: false
+        default: ''
 
 permissions:
   contents: read
+
+env:
+  # The release to attach installers to, if any.
+  RELEASE_TAG: ${{ github.event.release.tag_name || inputs.release_tag }}
 
 jobs:
   test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_TAG || github.ref }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -38,6 +51,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_TAG || github.ref }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -59,7 +74,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: ${{ github.event.release.tag_name || inputs.release_tag }}
     needs: package
     runs-on: ubuntu-latest
     permissions:
@@ -69,7 +84,7 @@ jobs:
         with:
           path: artifacts
           merge-multiple: true
-      - uses: softprops/action-gh-release@v2
-        with:
-          files: artifacts/*
-          generate_release_notes: true
+      - name: Attach installers to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$RELEASE_TAG" artifacts/* --clobber --repo "$GITHUB_REPOSITORY"
