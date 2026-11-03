@@ -17,9 +17,36 @@ Roadmap:
 1. ~~Basic viewer~~
 2. ~~Address book with passwords encrypted by the OS keychain~~
 3. ~~Single-monitor mode that asks the server for only the chosen monitor's area~~
-4. Windows `.exe` and macOS `.app` builds via GitHub Actions
+4. ~~Windows `.exe` and macOS `.app` builds via GitHub Actions~~
 
-## Running it
+## Download
+
+Builds for Windows and macOS are on the
+[Releases page](https://github.com/bluejaywalk/JVNC/releases):
+
+| Platform | File |
+|---|---|
+| Windows | `JVNC-<version>-win-x64-setup.exe` (installer) or `-win-x64.zip` (portable) |
+| Mac with Apple silicon | `JVNC-<version>-mac-arm64.dmg` |
+| Mac with Intel | `JVNC-<version>-mac-x64.dmg` |
+
+The builds aren't code-signed yet. On Windows, SmartScreen may warn: click
+**More info → Run anyway**. On macOS, right-click the app and choose **Open**
+the first time. If macOS says the app "is damaged", run
+`xattr -cr /Applications/JVNC.app` in Terminal.
+
+### Making a release
+
+Every push and pull request builds the apps; the files are attached to the
+workflow run under **Actions**. To publish a release, bump `version` in
+`package.json`, then create a tag such as `v0.3.0` (for example, **Releases →
+Draft a new release → Choose a tag → v0.3.0**). The workflow builds and attaches
+the Windows and macOS files to that release.
+
+To build locally for the computer you're on: `npm run dist` (output in
+`release/`).
+
+## Running from source
 
 Requires Node.js 20 or newer.
 
