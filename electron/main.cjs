@@ -5,6 +5,7 @@ const { app, BrowserWindow, ipcMain, shell, safeStorage } = require('electron');
 const net = require('node:net');
 const path = require('node:path');
 const { AddressBook } = require('./address-book.cjs');
+const { attachSystemKeys } = require('./system-keys.cjs');
 
 let addressBook = null;
 
@@ -24,6 +25,9 @@ const secrets = {
 const sockets = new Map();
 const key = (sender, id) => `${sender.id}:${id}`;
 
+// System-key capture (Alt+Tab, Windows key) per window, keyed by webContents id.
+const systemKeys = new Map();
+
 function createWindow() {
   const win = new BrowserWindow({
     width: 1280,
@@ -39,6 +43,10 @@ function createWindow() {
       sandbox: true,
     },
   });
+
+  const wcId = win.webContents.id;
+  systemKeys.set(wcId, attachSystemKeys(win));
+  win.on('closed', () => systemKeys.delete(wcId));
 
   // Open external links in the default browser, never inside the app.
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -112,6 +120,10 @@ ipcMain.on('tcp:close', (event, id) => {
   const sock = sockets.get(key(event.sender, id));
   if (sock) sock.end(() => sock.destroy());
 });
+
+// Send Alt+Tab, the Windows key and friends to the server instead of Windows.
+// Returns false if capture was asked for but couldn't start.
+ipcMain.handle('keys:capture', (event, on) => systemKeys.get(event.sender.id)?.setEnabled(on) ?? false);
 
 // Address book. Errors are returned as { error } so the UI can show them.
 const wrap = (fn) => async (_event, ...args) => {

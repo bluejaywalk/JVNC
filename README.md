@@ -112,3 +112,22 @@ This needs small additions to noVNC (requesting a sub-rectangle, a cropped
 viewport, and keeping the full monitor list). They live in
 [`patches/@novnc+novnc+1.7.0.patch`](patches/@novnc+novnc+1.7.0.patch) and are
 applied automatically by `npm install` via `patch-package`.
+
+## Keyboard shortcuts on the remote computer
+
+On Windows, **Alt+Tab**, **Alt+Shift+Tab**, the **Windows key** (including
+combinations like Win+R or Win+L), **Ctrl+Esc** and **Alt+Esc** go to the
+remote computer while a session window is in front. Windows normally keeps
+these keys for itself, so JVNC catches them with a low-level keyboard hook
+([`electron/system-keys.cjs`](electron/system-keys.cjs), using
+[koffi](https://koffi.dev) to call the Windows API). The hook only runs while
+the JVNC window has focus and is removed as soon as you click away. Untick
+**Send Alt+Tab** in the toolbar to use Alt+Tab on your own computer again;
+the choice is remembered.
+
+Ctrl+Alt+Del can't be caught by any app, so use the **Ctrl+Alt+Del** button.
+The **Win** button taps the Windows key on the remote computer (useful on a
+Mac, which has no Windows key).
+
+On a Mac, Option+Tab already reaches the remote computer as Alt+Tab.
+Cmd+Tab still switches apps on the Mac.
