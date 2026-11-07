@@ -61,6 +61,8 @@ interface JvncApi {
     send(id: number, data: Uint8Array): void;
     close(id: number): void;
   };
+  /** TEMPORARY (cursor debugging). */
+  debugCursor?(shape: { rgba: Uint8Array; w: number; h: number; hotx: number; hoty: number; stage: string }): void;
   servers: {
     list(): Promise<{ servers: SavedServer[]; canStorePasswords: boolean }>;
     /** password: string = set, null = forget, undefined = keep as is */

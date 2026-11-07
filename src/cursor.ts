@@ -190,6 +190,12 @@ export function installCursorFix(rfb: object): void {
   if (typeof original !== 'function') return;
   target._updateCursor = function (this: unknown, rgba, hotx, hoty, w, h) {
     const c = fixCursor({ rgba, w, h, hotx, hoty });
+    // TEMPORARY (cursor debugging): save what the server sent and what we show.
+    const debug = (globalThis as { jvnc?: Window['jvnc'] }).jvnc?.debugCursor;
+    if (debug) {
+      debug({ rgba: rgba.slice(), w, h, hotx, hoty, stage: 'raw' });
+      if (c.rgba !== rgba) debug({ ...c, rgba: c.rgba.slice(), stage: 'fixed' });
+    }
     original.call(this, c.rgba, c.hotx, c.hoty, c.w, c.h);
   };
 }

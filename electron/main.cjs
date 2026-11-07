@@ -1,7 +1,9 @@
 // Electron main process.
 // Owns the window and the raw TCP sockets to VNC servers. The renderer
 // (noVNC) talks to these sockets over IPC, so no local proxy server is needed.
-const { app, BrowserWindow, ipcMain, shell, safeStorage } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, safeStorage, nativeImage } = require('electron');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
 const net = require('node:net');
 const path = require('node:path');
 const { AddressBook } = require('./address-book.cjs');
@@ -124,6 +126,32 @@ ipcMain.on('tcp:close', (event, id) => {
 // Send Alt+Tab, the Windows key and friends to the server instead of Windows.
 // Returns false if capture was asked for but couldn't start.
 ipcMain.handle('keys:capture', (event, on) => systemKeys.get(event.sender.id)?.setEnabled(on) ?? false);
+
+// TEMPORARY (cursor debugging): writes each distinct cursor shape the server
+// sends to Documents/JVNC-cursor-debug as a PNG plus the exact bytes.
+const seenCursors = new Set();
+ipcMain.on('debug:cursor', (_event, shape) => {
+  try {
+    const { rgba, w, h, hotx, hoty, stage } = shape;
+    const bytes = Buffer.from(rgba);
+    const hash = crypto.createHash('sha1').update(bytes).update(`${w}x${h}${stage}`).digest('hex').slice(0, 10);
+    if (seenCursors.has(hash) || seenCursors.size >= 60) return;
+    seenCursors.add(hash);
+    const dir = path.join(app.getPath('documents'), 'JVNC-cursor-debug');
+    fs.mkdirSync(dir, { recursive: true });
+    const name = `${Date.now()}-${stage}-${w}x${h}-${hash}`;
+    // nativeImage wants BGRA.
+    const bgra = Buffer.alloc(bytes.length);
+    for (let i = 0; i < bytes.length; i += 4) {
+      bgra[i] = bytes[i + 2]; bgra[i + 1] = bytes[i + 1]; bgra[i + 2] = bytes[i]; bgra[i + 3] = bytes[i + 3];
+    }
+    const png = nativeImage.createFromBitmap(bgra, { width: w, height: h }).toPNG();
+    fs.writeFileSync(path.join(dir, `${name}.png`), png);
+    fs.writeFileSync(path.join(dir, `${name}.json`), JSON.stringify({ stage, w, h, hotx, hoty, rgba: bytes.toString('base64') }));
+  } catch (err) {
+    console.error('cursor debug failed', err);
+  }
+});
 
 // Address book. Errors are returned as { error } so the UI can show them.
 const wrap = (fn) => async (_event, ...args) => {
