@@ -82,6 +82,12 @@ jobs:
             release/*.zip
             release/*.dmg
           if-no-files-found: error
+          # Artifacts count against the repo's Actions storage quota (small on
+          # private repos). Release runs only need them long enough for the
+          # release job to attach them; PR/main builds are kept a few days for
+          # testing. Installers are already compressed, so skip re-zipping.
+          retention-days: ${{ env.RELEASE_TAG && 1 || 3 }}
+          compression-level: 0
 
   release:
     if: ${{ github.event.release.tag_name || inputs.release_tag }}
