@@ -3,6 +3,7 @@ import { TcpChannel } from './tcp-channel';
 import { parseTarget } from './connection';
 import { openMonitorPicker, type PickedRegion } from './monitor-picker';
 import { regionFits } from './regions';
+import { installCursorFix } from './cursor';
 import './styles.css';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -279,6 +280,7 @@ async function connect() {
     shared: true,
     credentials: password ? { password } : undefined,
   });
+  installCursorFix(rfb);
   rfb.viewOnly = viewOnlyInput.checked;
   rfb.scaleViewport = scaleToggle.checked;
   rfb.background = '#0d0e11';
