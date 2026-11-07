@@ -31,6 +31,8 @@ const sessionTitle = $('session-title');
 const sessionStatus = $('session-status');
 const scaleToggle = $<HTMLInputElement>('scale-toggle');
 const viewSelect = $<HTMLSelectElement>('view-select');
+const systemKeysLabel = $('system-keys-label');
+const systemKeysToggle = $<HTMLInputElement>('system-keys-toggle');
 const bandwidth = $('bandwidth');
 const passwordDialog = $<HTMLDialogElement>('password-dialog');
 const passwordDialogInput = $<HTMLInputElement>('password-dialog-input');
@@ -312,6 +314,7 @@ async function connect() {
     }
     sessionStatus.textContent = 'Connected';
     sessionStatus.dataset.state = 'connected';
+    syncSystemKeys();
     rfb?.focus();
   });
 
@@ -359,6 +362,7 @@ async function connect() {
     closePicker = null;
     stopBandwidthMeter();
     rfb = null;
+    syncSystemKeys();
     channel = null;
     screen.replaceChildren();
 
@@ -423,6 +427,56 @@ $('cad-btn').addEventListener('click', () => {
   rfb?.sendCtrlAltDel();
   rfb?.focus();
 });
+
+const XK_SUPER_L = 0xffeb;
+
+$('win-btn').addEventListener('click', () => {
+  if (rfb && !rfb.viewOnly) rfb.sendKey(XK_SUPER_L, 'MetaLeft'); // press and release
+  rfb?.focus();
+});
+
+// Alt+Tab and the Windows key. Windows keeps these for itself, so the main
+// process catches them with a keyboard hook while the window is in front and
+// passes them here. The checkbox lets people keep using Alt+Tab locally.
+const SYSTEM_KEYS_PREF = 'jvnc.sendSystemKeys';
+
+function systemKeysWanted() {
+  try {
+    return localStorage.getItem(SYSTEM_KEYS_PREF) !== 'off';
+  } catch {
+    return true;
+  }
+}
+
+function syncSystemKeys() {
+  if (!window.jvnc.keys.systemCaptureSupported) return;
+  const on = Boolean(rfb && everConnected && !rfb.viewOnly && systemKeysToggle.checked);
+  window.jvnc.keys
+    .setSystemCapture(on)
+    .then((ok) => {
+      if (!ok) showSessionError("Couldn't capture Alt+Tab on this computer.");
+    })
+    .catch((err) => console.warn('System key capture failed:', err));
+}
+
+if (window.jvnc.keys.systemCaptureSupported) {
+  systemKeysLabel.hidden = false;
+  systemKeysToggle.checked = systemKeysWanted();
+  systemKeysToggle.addEventListener('change', () => {
+    try {
+      localStorage.setItem(SYSTEM_KEYS_PREF, systemKeysToggle.checked ? 'on' : 'off');
+    } catch {
+      // Not remembered; still applies to this session.
+    }
+    syncSystemKeys();
+    rfb?.focus();
+  });
+  window.jvnc.keys.onSystemKey((keysym, code, down) => {
+    // Key-ups always go through so nothing sticks on the server.
+    if (!rfb || rfb.viewOnly || (down && closePicker)) return;
+    rfb.sendKey(keysym, code, down);
+  });
+}
 
 function showSessionError(message: string) {
   sessionStatus.textContent = message;

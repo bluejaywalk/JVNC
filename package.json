@@ -45,7 +45,11 @@
     "files": [
       "dist/**/*",
       "electron/**/*",
-      "package.json"
+      "package.json",
+      "!node_modules/koffi/doc/**",
+      "!node_modules/koffi/src/**",
+      "!node_modules/koffi/vendor/**",
+      "!node_modules/koffi/build/koffi/!(win32_x64|win32_arm64)/**"
     ],
     "npmRebuild": false,
     "win": {
@@ -97,5 +101,8 @@
       ],
       "category": "Network"
     }
+  },
+  "dependencies": {
+    "koffi": "^2.16.3"
   }
 }

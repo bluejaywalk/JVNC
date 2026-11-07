@@ -13,6 +13,9 @@ ipcRenderer.on('tcp:close', (_e, id) => {
   for (const map of Object.values(listeners)) map.delete(id);
 });
 
+let systemKeyHandler = null;
+ipcRenderer.on('keys:system', (_e, keysym, code, down) => systemKeyHandler?.(keysym, code, down));
+
 const call = async (channel, ...args) => {
   const res = await ipcRenderer.invoke(channel, ...args);
   if (res.error) throw new Error(res.error);
@@ -21,6 +24,15 @@ const call = async (channel, ...args) => {
 
 contextBridge.exposeInMainWorld('jvnc', {
   platform: process.platform,
+  keys: {
+    // Only Windows needs (and has) the keyboard hook; elsewhere these keys
+    // already reach the page or can't be captured at all.
+    systemCaptureSupported: process.platform === 'win32',
+    setSystemCapture: (on) => ipcRenderer.invoke('keys:capture', Boolean(on)),
+    onSystemKey(handler) {
+      systemKeyHandler = handler;
+    },
+  },
   servers: {
     list: () => call('servers:list'),
     save: (server, password) => call('servers:save', server, password),

@@ -48,6 +48,14 @@ interface SavedServerInput {
 /** The API exposed by electron/preload.cjs. */
 interface JvncApi {
   platform: string;
+  keys: {
+    /** True on Windows, where Alt+Tab and the Windows key can be captured. */
+    systemCaptureSupported: boolean;
+    /** Turn capture on or off. Resolves false if it couldn't be turned on. */
+    setSystemCapture(on: boolean): Promise<boolean>;
+    /** Called for each captured key press and release. */
+    onSystemKey(handler: (keysym: number, code: string, down: boolean) => void): void;
+  };
   tcp: {
     open(host: string, port: number, handlers: TcpHandlers): number;
     send(id: number, data: Uint8Array): void;
