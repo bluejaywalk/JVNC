@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { fixCursor, type CursorImage } from '../src/cursor.ts';
+import { fixCursor, scaleCursor, type CursorImage } from '../src/cursor.ts';
 
 type Px = [number, number, number, number];
 const T: Px = [0, 0, 0, 0]; // transparent
@@ -116,4 +116,35 @@ test('gives an all-black (inverted) I-beam a white outline', () => {
   ]);
   assert.equal(fixed.hotx, 2);
   assert.equal(fixed.hoty, 3);
+});
+
+test('scaleCursor doubles a cursor and moves its hotspot with it', () => {
+  const c = make(['kw', 'wk'], 1, 0);
+  const big = scaleCursor(c, 2);
+  assert.deepEqual(draw(big), ['kkww', 'kkww', 'wwkk', 'wwkk']);
+  assert.equal(big.hotx, 3);
+  assert.equal(big.hoty, 1);
+});
+
+test('scaleCursor halves smoothly without darkening edges', () => {
+  // A white 2x2 block in the corner of a transparent 4x4 cursor.
+  const c = make(['ww..', 'ww..', '....', '....'], 0, 0);
+  const small = scaleCursor(c, 0.5);
+  assert.deepEqual(draw(small), ['w.', '..']);
+  // Half-covered pixels keep their colour and get partial alpha.
+  const edge = scaleCursor(make(['w.', '..']), 0.5);
+  assert.deepEqual([...edge.rgba], [255, 255, 255, 64]);
+});
+
+test('scaleCursor keeps cursors within 128 pixels', () => {
+  const c = make(Array(48).fill('k'.repeat(48)), 47, 47);
+  const big = scaleCursor(c, 4);
+  assert.equal(big.w, 128);
+  assert.equal(big.h, 128);
+  assert.ok(big.hotx < 128 && big.hoty < 128);
+});
+
+test('scaleCursor at 1x returns the same cursor', () => {
+  const c = make(['kw']);
+  assert.equal(scaleCursor(c, 1), c);
 });

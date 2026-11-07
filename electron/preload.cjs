@@ -33,8 +33,6 @@ contextBridge.exposeInMainWorld('jvnc', {
       systemKeyHandler = handler;
     },
   },
-  // TEMPORARY (cursor debugging): saves cursor shapes from the server.
-  debugCursor: (shape) => ipcRenderer.send('debug:cursor', shape),
   servers: {
     list: () => call('servers:list'),
     save: (server, password) => call('servers:save', server, password),

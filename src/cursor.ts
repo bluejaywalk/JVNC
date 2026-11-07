@@ -130,24 +130,119 @@ function outline(c: CursorImage): CursorImage {
 }
 
 /**
- * Routes every cursor shape noVNC receives through fixCursor(). Hooks the
- * private RFB._updateCursor of noVNC 1.7.0, which both cursor encodings
- * call with the decoded RGBA image.
+ * Resizes a cursor by `factor` (area-averaged, so shrinking stays smooth),
+ * keeping its hotspot on the same point. The result is capped at
+ * MAX_CURSOR pixels a side, the largest cursor image Chromium shows.
  */
-export function installCursorFix(rfb: object): void {
+export const MAX_CURSOR = 128;
+
+export function scaleCursor(c: CursorImage, factor: number): CursorImage {
+  if (c.w <= 0 || c.h <= 0 || !(factor > 0)) return c;
+  factor = Math.min(factor, MAX_CURSOR / c.w, MAX_CURSOR / c.h);
+  const W = Math.max(1, Math.round(c.w * factor));
+  const H = Math.max(1, Math.round(c.h * factor));
+  if (W === c.w && H === c.h) return c;
+
+  const sx = c.w / W;
+  const sy = c.h / H;
+  const out = new Uint8Array(W * H * 4);
+  for (let Y = 0; Y < H; Y++) {
+    const y0 = Y * sy;
+    const y1 = y0 + sy;
+    for (let X = 0; X < W; X++) {
+      const x0 = X * sx;
+      const x1 = x0 + sx;
+      // Sum the source pixels this output pixel covers, weighted by overlap.
+      // Colour is weighted by alpha so transparent pixels don't darken edges.
+      let r = 0, g = 0, b = 0, a = 0, area = 0;
+      for (let y = Math.floor(y0); y < Math.min(c.h, Math.ceil(y1)); y++) {
+        const wy = Math.min(y + 1, y1) - Math.max(y, y0);
+        for (let x = Math.floor(x0); x < Math.min(c.w, Math.ceil(x1)); x++) {
+          const wgt = wy * (Math.min(x + 1, x1) - Math.max(x, x0));
+          const i = (y * c.w + x) * 4;
+          const pa = c.rgba[i + 3] * wgt;
+          r += c.rgba[i] * pa;
+          g += c.rgba[i + 1] * pa;
+          b += c.rgba[i + 2] * pa;
+          a += pa;
+          area += wgt;
+        }
+      }
+      const o = (Y * W + X) * 4;
+      if (a > 0) {
+        out[o] = Math.round(r / a);
+        out[o + 1] = Math.round(g / a);
+        out[o + 2] = Math.round(b / a);
+        out[o + 3] = Math.round(a / area);
+      }
+    }
+  }
+  return {
+    rgba: out,
+    w: W,
+    h: H,
+    hotx: Math.min(W - 1, Math.floor((c.hotx + 0.5) * W / c.w)),
+    hoty: Math.min(H - 1, Math.floor((c.hoty + 0.5) * H / c.h)),
+  };
+}
+
+/** "auto" follows the remote screen's on-screen scale; a number is fixed. */
+export type CursorSize = 'auto' | number;
+
+export interface CursorControl {
+  setSize(size: CursorSize): void;
+}
+
+type UpdateCursor = (this: unknown, rgba: Uint8Array, hotx: number, hoty: number, w: number, h: number) => void;
+
+/**
+ * Routes every cursor shape noVNC receives through fixCursor() and
+ * scaleCursor(). Hooks the private RFB._updateCursor of noVNC 1.7.0, which
+ * both cursor encodings call with the decoded RGBA image, and reads the
+ * view scale from the private RFB._display.
+ */
+export function installCursorFix(rfb: object, size: CursorSize = 'auto'): CursorControl {
   const target = rfb as {
-    _updateCursor?: (this: unknown, rgba: Uint8Array, hotx: number, hoty: number, w: number, h: number) => void;
+    _updateCursor?: UpdateCursor;
+    _display?: { scale?: number };
+    _canvas?: HTMLCanvasElement;
   };
   const original = target._updateCursor;
-  if (typeof original !== 'function') return;
-  target._updateCursor = function (this: unknown, rgba, hotx, hoty, w, h) {
-    const c = fixCursor({ rgba, w, h, hotx, hoty });
-    // TEMPORARY (cursor debugging): save what the server sent and what we show.
-    const debug = (globalThis as { jvnc?: Window['jvnc'] }).jvnc?.debugCursor;
-    if (debug) {
-      debug({ rgba: rgba.slice(), w, h, hotx, hoty, stage: 'raw' });
-      if (c.rgba !== rgba) debug({ ...c, rgba: c.rgba.slice(), stage: 'fixed' });
-    }
-    original.call(this, c.rgba, c.hotx, c.hoty, c.w, c.h);
+  if (typeof original !== 'function') return { setSize() {} };
+
+  let last: CursorImage | null = null;
+  let shownFactor = NaN;
+
+  const factor = () => {
+    if (size !== 'auto') return size;
+    const s = target._display?.scale;
+    return typeof s === 'number' && s > 0 ? s : 1;
+  };
+
+  const show = () => {
+    if (!last) return;
+    shownFactor = factor();
+    const c = scaleCursor(last, shownFactor);
+    original.call(rfb, c.rgba, c.hotx, c.hoty, c.w, c.h);
+  };
+
+  target._updateCursor = function (rgba, hotx, hoty, w, h) {
+    last = fixCursor({ rgba, w, h, hotx, hoty });
+    show();
+  };
+
+  // Redraw when the view is rescaled (fit to window, window resize,
+  // switching monitor), which changes the canvas's on-screen size.
+  if (typeof ResizeObserver !== 'undefined' && target._canvas) {
+    new ResizeObserver(() => {
+      if (size === 'auto' && factor() !== shownFactor) show();
+    }).observe(target._canvas);
+  }
+
+  return {
+    setSize(next) {
+      size = next;
+      show();
+    },
   };
 }
