@@ -131,3 +131,15 @@ Mac, which has no Windows key).
 
 On a Mac, Option+Tab already reaches the remote computer as Alt+Tab.
 Cmd+Tab still switches apps on the Mac.
+
+## Mouse pointer
+
+The remote computer's pointer is shown as your local mouse pointer, so it
+moves without lag. Pick its size from the **Pointer** dropdown in the
+toolbar: **match screen** (the default) keeps it in proportion to the remote
+screen as shown, so it shrinks when **Fit to window** scales the screen
+down; the percentages set a fixed size. The choice is remembered.
+
+Windows' text I-beam inverts whatever is under it, which a VNC pointer can't
+do, so JVNC shows it as a black beam with a white outline
+([`src/cursor.ts`](src/cursor.ts)).

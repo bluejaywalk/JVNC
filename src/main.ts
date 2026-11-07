@@ -3,6 +3,7 @@ import { TcpChannel } from './tcp-channel';
 import { parseTarget } from './connection';
 import { openMonitorPicker, type PickedRegion } from './monitor-picker';
 import { regionFits } from './regions';
+import { installCursorFix, type CursorControl, type CursorSize } from './cursor';
 import './styles.css';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -30,6 +31,7 @@ const screen = $('screen');
 const sessionTitle = $('session-title');
 const sessionStatus = $('session-status');
 const scaleToggle = $<HTMLInputElement>('scale-toggle');
+const cursorSizeSelect = $<HTMLSelectElement>('cursor-size');
 const viewSelect = $<HTMLSelectElement>('view-select');
 const systemKeysLabel = $('system-keys-label');
 const systemKeysToggle = $<HTMLInputElement>('system-keys-toggle');
@@ -39,6 +41,7 @@ const passwordDialogInput = $<HTMLInputElement>('password-dialog-input');
 const passwordPrompt = $('password-prompt');
 
 let rfb: RFB | null = null;
+let cursorControl: CursorControl | null = null;
 let channel: TcpChannel | null = null;
 let everConnected = false;
 let userDisconnected = false;
@@ -279,6 +282,7 @@ async function connect() {
     shared: true,
     credentials: password ? { password } : undefined,
   });
+  cursorControl = installCursorFix(rfb, cursorSize());
   rfb.viewOnly = viewOnlyInput.checked;
   rfb.scaleViewport = scaleToggle.checked;
   rfb.background = '#0d0e11';
@@ -540,6 +544,32 @@ viewSelect.addEventListener('change', () => {
     const view = sessionServer()?.views?.find((v) => `view:${v.id}` === value);
     if (view) showView(view);
   }
+});
+
+// Mouse pointer size. "auto" keeps the pointer in proportion to the remote
+// screen as shown (smaller when Fit to window shrinks it).
+const CURSOR_SIZE_PREF = 'jvnc.cursorSize';
+
+function cursorSize(): CursorSize {
+  const n = Number(cursorSizeSelect.value);
+  return cursorSizeSelect.value !== 'auto' && n > 0 ? n : 'auto';
+}
+
+try {
+  const saved = localStorage.getItem(CURSOR_SIZE_PREF);
+  if (saved && [...cursorSizeSelect.options].some((o) => o.value === saved)) cursorSizeSelect.value = saved;
+} catch {
+  // Not remembered; use the default.
+}
+
+cursorSizeSelect.addEventListener('change', () => {
+  try {
+    localStorage.setItem(CURSOR_SIZE_PREF, cursorSizeSelect.value);
+  } catch {
+    // Not remembered; still applies to this session.
+  }
+  cursorControl?.setSize(cursorSize());
+  rfb?.focus();
 });
 
 scaleToggle.addEventListener('change', () => {
