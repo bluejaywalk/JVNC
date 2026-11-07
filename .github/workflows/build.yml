@@ -2,7 +2,8 @@ name: Build
 
 # Tests every push and PR, and builds the Windows and macOS apps.
 # Publishing a GitHub release (any tag name, e.g. 0.3.0 or v0.3.0) builds
-# the apps and attaches the installers to that release.
+# the apps and attaches the installers to that release. The app version
+# comes from the tag (a leading "v" is dropped), not from package.json.
 on:
   push:
     branches: [main]
@@ -58,6 +59,15 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Use the release tag as the app version
+        if: ${{ env.RELEASE_TAG }}
+        shell: bash
+        run: |
+          # Tag "v0.4.0" or "0.4.0" -> version 0.4.0, so installer names and
+          # the app's About version match the release, whatever package.json says.
+          VERSION="${RELEASE_TAG#v}"
+          echo "Packaging version $VERSION"
+          npm version "$VERSION" --no-git-tag-version --allow-same-version
       - run: npm run build
       - name: Package
         run: npx electron-builder ${{ matrix.target }} --publish never
