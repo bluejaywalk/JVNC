@@ -1,6 +1,8 @@
 name: Build
 
 # Tests every push and PR, and builds the Windows and macOS apps.
+# To get downloadable installers from a branch, use "Run workflow" on the
+# Actions tab and pick the branch (leave the release tag empty).
 # Publishing a GitHub release (any tag name, e.g. 0.3.0 or v0.3.0) builds
 # the apps and attaches the installers to that release. The app version
 # comes from the tag (a leading "v" is dropped), not from package.json.
@@ -74,7 +76,13 @@ jobs:
         env:
           # Builds are not code-signed yet.
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-      - uses: actions/upload-artifact@v4
+      # Installers are only uploaded for releases and manual "Run workflow"
+      # runs. Artifacts count against the repo's Actions storage quota, which
+      # GitHub measures as storage over time across the billing month, so
+      # uploading ~700 MB on every PR and push uses it up within days.
+      # PR and push builds still package the app to prove it builds.
+      - if: ${{ github.event_name == 'release' || github.event_name == 'workflow_dispatch' }}
+        uses: actions/upload-artifact@v4
         with:
           name: jvnc-${{ runner.os }}
           path: |
@@ -82,6 +90,11 @@ jobs:
             release/*.zip
             release/*.dmg
           if-no-files-found: error
+          # The release job copies them onto the release right away, and a
+          # manual test build only needs to last long enough to download.
+          # Installers are already compressed, so skip re-zipping.
+          retention-days: 1
+          compression-level: 0
 
   release:
     if: ${{ github.event.release.tag_name || inputs.release_tag }}
