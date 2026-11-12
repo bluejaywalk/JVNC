@@ -1,6 +1,6 @@
 {
   "name": "jvnc",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "A VNC viewer for Windows and macOS with single-monitor streaming",
   "main": "electron/main.cjs",
   "scripts": {
