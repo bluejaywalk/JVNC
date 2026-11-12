@@ -52,6 +52,8 @@ jobs:
           - os: macos-latest
             target: --mac
     runs-on: ${{ matrix.os }}
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -76,12 +78,24 @@ jobs:
         env:
           # Builds are not code-signed yet.
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-      # Installers are only uploaded for releases and manual "Run workflow"
-      # runs. Artifacts count against the repo's Actions storage quota, which
-      # GitHub measures as storage over time across the billing month, so
-      # uploading ~700 MB on every PR and push uses it up within days.
-      # PR and push builds still package the app to prove it builds.
-      - if: ${{ github.event_name == 'release' || github.event_name == 'workflow_dispatch' }}
+      # Releases: each build job attaches its installers straight to the
+      # release. Release assets don't count against Actions storage, so this
+      # works even when the artifact quota is used up.
+      - name: Attach installers to the release
+        if: ${{ env.RELEASE_TAG }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          shopt -s nullglob
+          files=(release/*.exe release/*.zip release/*.dmg)
+          if [ ${#files[@]} -eq 0 ]; then echo "No installers found"; exit 1; fi
+          gh release upload "$RELEASE_TAG" "${files[@]}" --clobber --repo "$GITHUB_REPOSITORY"
+      # Manual "Run workflow" test builds (no release tag) still upload
+      # Actions artifacts so they can be downloaded. Those count against the
+      # repo's Actions storage quota (storage over time across the billing
+      # month), so PR and push builds only package the app to prove it builds.
+      - if: ${{ github.event_name == 'workflow_dispatch' && !inputs.release_tag }}
         uses: actions/upload-artifact@v4
         with:
           name: jvnc-${{ runner.os }}
@@ -90,24 +104,7 @@ jobs:
             release/*.zip
             release/*.dmg
           if-no-files-found: error
-          # The release job copies them onto the release right away, and a
-          # manual test build only needs to last long enough to download.
-          # Installers are already compressed, so skip re-zipping.
+          # Only needs to last long enough to download. Installers are
+          # already compressed, so skip re-zipping.
           retention-days: 1
           compression-level: 0
-
-  release:
-    if: ${{ github.event.release.tag_name || inputs.release_tag }}
-    needs: package
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          path: artifacts
-          merge-multiple: true
-      - name: Attach installers to the release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$RELEASE_TAG" artifacts/* --clobber --repo "$GITHUB_REPOSITORY"
