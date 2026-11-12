@@ -142,9 +142,9 @@ it. Untick **Clipboard** to stop sharing (remembered between sessions).
 
 Only plain text is shared, not files or images. TightVNC's classic clipboard
 only carries Latin-1, so characters outside it (emoji, most non-Latin
-scripts) arrive as `?`. If nothing comes through, check the TightVNC Server
-configuration: on the **Server** tab, **Accept clipboard changes from
-clients** and **Send clipboard changes to clients** must both be on.
+scripts) arrive as `?`. If nothing comes through, check that clipboard
+transfer isn't turned off in the TightVNC Server configuration (it's on by
+default).
 
 ## Mouse pointer
 
