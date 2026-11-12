@@ -4,6 +4,7 @@ import { parseTarget } from './connection';
 import { openMonitorPicker, type PickedRegion } from './monitor-picker';
 import { regionFits } from './regions';
 import { installCursorFix, type CursorControl, type CursorSize } from './cursor';
+import { ClipboardSync } from './clipboard';
 import './styles.css';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -32,6 +33,7 @@ const sessionTitle = $('session-title');
 const sessionStatus = $('session-status');
 const scaleToggle = $<HTMLInputElement>('scale-toggle');
 const cursorSizeSelect = $<HTMLSelectElement>('cursor-size');
+const clipboardToggle = $<HTMLInputElement>('clipboard-toggle');
 const viewSelect = $<HTMLSelectElement>('view-select');
 const systemKeysLabel = $('system-keys-label');
 const systemKeysToggle = $<HTMLInputElement>('system-keys-toggle');
@@ -295,6 +297,8 @@ async function connect() {
 
   rfb.addEventListener('connect', () => {
     everConnected = true;
+    clipboard.reset();
+    clipboard.pushLocal().catch(() => {});
     if (rfb?.region) {
       const { width, height } = rfb.desktopSize;
       if (!regionFits(rfb.region, width, height)) {
@@ -355,7 +359,7 @@ async function connect() {
 
   rfb.addEventListener('clipboard', (e) => {
     const text = (e as CustomEvent<{ text: string }>).detail.text;
-    navigator.clipboard.writeText(text).catch(() => {});
+    clipboard.fromRemote(text).catch(() => {});
   });
 
   rfb.addEventListener('disconnect', (e) => {
@@ -576,10 +580,33 @@ scaleToggle.addEventListener('change', () => {
   if (rfb) rfb.scaleViewport = scaleToggle.checked;
 });
 
-// Send local clipboard text to the remote when pasting into the session.
-window.addEventListener('paste', (e) => {
-  const text = e.clipboardData?.getData('text/plain');
-  if (rfb && text) rfb.clipboardPasteFrom(text);
+// Two-way text clipboard sync. The local clipboard is offered to the server
+// on connect and whenever this window regains focus (see src/clipboard.ts).
+const CLIPBOARD_PREF = 'jvnc.clipboardSync';
+const clipboard = new ClipboardSync(window.jvnc.clipboard, (text) => rfb?.clipboardPasteFrom(text));
+try {
+  if (localStorage.getItem(CLIPBOARD_PREF) === 'off') clipboardToggle.checked = false;
+} catch {
+  // Not remembered; use the default.
+}
+clipboard.enabled = clipboardToggle.checked;
+
+clipboardToggle.addEventListener('change', () => {
+  clipboard.enabled = clipboardToggle.checked;
+  try {
+    localStorage.setItem(CLIPBOARD_PREF, clipboardToggle.checked ? 'on' : 'off');
+  } catch {
+    // Not remembered; still applies to this session.
+  }
+  if (clipboard.enabled && rfb) {
+    clipboard.reset();
+    clipboard.pushLocal().catch(() => {});
+  }
+  rfb?.focus();
+});
+
+window.addEventListener('focus', () => {
+  if (rfb) clipboard.pushLocal().catch(() => {});
 });
 
 refreshServers()

@@ -40,6 +40,11 @@ contextBridge.exposeInMainWorld('jvnc', {
     password: (id) => call('servers:password', id),
     markConnected: (id) => call('servers:connected', id),
   },
+  // The sandboxed page can't reach Electron's clipboard module directly.
+  clipboard: {
+    read: () => ipcRenderer.invoke('clipboard:read'),
+    write: (text) => ipcRenderer.invoke('clipboard:write', String(text)),
+  },
   tcp: {
     // Handlers are registered before the socket exists, so no event can be missed.
     open(host, port, handlers) {
