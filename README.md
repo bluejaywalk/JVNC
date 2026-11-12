@@ -132,6 +132,20 @@ Mac, which has no Windows key).
 On a Mac, Option+Tab already reaches the remote computer as Alt+Tab.
 Cmd+Tab still switches apps on the Mac.
 
+## Copy and paste
+
+Copied text is shared both ways while **Clipboard** is ticked in the toolbar.
+Text you copy on the remote computer lands on your clipboard right away. Text
+you copy on your own computer is sent to the remote one when you connect and
+each time you switch back to the JVNC window, so Ctrl+V on the remote pastes
+it. Untick **Clipboard** to stop sharing (remembered between sessions).
+
+Only plain text is shared, not files or images. TightVNC's classic clipboard
+only carries Latin-1, so characters outside it (emoji, most non-Latin
+scripts) arrive as `?`. If nothing comes through, check that clipboard
+transfer isn't turned off in the TightVNC Server configuration (it's on by
+default).
+
 ## Mouse pointer
 
 The remote computer's pointer is shown as your local mouse pointer, so it

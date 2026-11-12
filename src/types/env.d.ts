@@ -56,6 +56,11 @@ interface JvncApi {
     /** Called for each captured key press and release. */
     onSystemKey(handler: (keysym: number, code: string, down: boolean) => void): void;
   };
+  clipboard: {
+    /** Plain text on the OS clipboard ('' if none). */
+    read(): Promise<string>;
+    write(text: string): Promise<void>;
+  };
   tcp: {
     open(host: string, port: number, handlers: TcpHandlers): number;
     send(id: number, data: Uint8Array): void;

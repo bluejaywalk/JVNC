@@ -1,7 +1,7 @@
 // Electron main process.
 // Owns the window and the raw TCP sockets to VNC servers. The renderer
 // (noVNC) talks to these sockets over IPC, so no local proxy server is needed.
-const { app, BrowserWindow, ipcMain, shell, safeStorage } = require('electron');
+const { app, BrowserWindow, clipboard, ipcMain, shell, safeStorage } = require('electron');
 const net = require('node:net');
 const path = require('node:path');
 const { AddressBook } = require('./address-book.cjs');
@@ -123,6 +123,10 @@ ipcMain.on('tcp:close', (event, id) => {
 
 // Send Alt+Tab, the Windows key and friends to the server instead of Windows.
 // Returns false if capture was asked for but couldn't start.
+ipcMain.handle('clipboard:read', () => clipboard.readText());
+ipcMain.handle('clipboard:write', (_event, text) => {
+  if (typeof text === 'string') clipboard.writeText(text);
+});
 ipcMain.handle('keys:capture', (event, on) => systemKeys.get(event.sender.id)?.setEnabled(on) ?? false);
 
 // Address book. Errors are returned as { error } so the UI can show them.
