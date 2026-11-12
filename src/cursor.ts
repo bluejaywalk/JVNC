@@ -18,7 +18,12 @@
 // fixCursor() recovers the shape of a fully transparent cursor from its
 // colour data, and gives any all-black cursor a white outline so it stays
 // visible on any background (the same trick macOS uses for inverting
-// cursors). A cursor with nothing to show becomes empty, which hides it.
+// cursors). A cursor with nothing to show becomes empty.
+//
+// Windows hides the pointer on a computer with no mouse plugged in, so
+// TightVNC sends an empty or invisible cursor and the viewer would show no
+// pointer at all. installCursorFix() shows DEFAULT_POINTER, a plain arrow,
+// whenever the server's cursor is empty or hasn't arrived yet.
 
 export interface CursorImage {
   rgba: Uint8Array;
@@ -129,6 +134,44 @@ function outline(c: CursorImage): CursorImage {
   return { rgba: out, w: W, h: H, hotx: c.hotx + 1, hoty: c.hoty + 1 };
 }
 
+/** A standard white arrow with a black outline, hotspot at its tip. */
+export const DEFAULT_POINTER: CursorImage = fromArt([
+  'X           ',
+  'XX          ',
+  'X.X         ',
+  'X..X        ',
+  'X...X       ',
+  'X....X      ',
+  'X.....X     ',
+  'X......X    ',
+  'X.......X   ',
+  'X........X  ',
+  'X.........X ',
+  'X......XXXXX',
+  'X...X..X    ',
+  'X..XX..X    ',
+  'X.X  X..X   ',
+  'XX   X..X   ',
+  'X     X..X  ',
+  '      X..X  ',
+  '       XX   ',
+]);
+
+/** X is opaque black, . opaque white, anything else transparent. */
+function fromArt(rows: string[]): CursorImage {
+  const w = rows[0].length;
+  const h = rows.length;
+  const rgba = new Uint8Array(w * h * 4);
+  rows.forEach((row, y) => {
+    [...row].forEach((ch, x) => {
+      const o = (y * w + x) * 4;
+      if (ch === 'X') rgba[o + 3] = 255;
+      else if (ch === '.') rgba.fill(255, o, o + 4);
+    });
+  });
+  return { rgba, w, h, hotx: 0, hoty: 0 };
+}
+
 /**
  * Resizes a cursor by `factor` (area-averaged, so shrinking stays smooth),
  * keeping its hotspot on the same point. The result is capped at
@@ -210,7 +253,9 @@ export function installCursorFix(rfb: object, size: CursorSize = 'auto'): Cursor
   const original = target._updateCursor;
   if (typeof original !== 'function') return { setSize() {} };
 
-  let last: CursorImage | null = null;
+  // Start with the arrow, so there is a pointer even if the server never
+  // sends a cursor shape.
+  let last: CursorImage = DEFAULT_POINTER;
   let shownFactor = NaN;
 
   const factor = () => {
@@ -220,16 +265,20 @@ export function installCursorFix(rfb: object, size: CursorSize = 'auto'): Cursor
   };
 
   const show = () => {
-    if (!last) return;
     shownFactor = factor();
     const c = scaleCursor(last, shownFactor);
     original.call(rfb, c.rgba, c.hotx, c.hoty, c.w, c.h);
   };
 
   target._updateCursor = function (rgba, hotx, hoty, w, h) {
-    last = fixCursor({ rgba, w, h, hotx, hoty });
+    const fixed = fixCursor({ rgba, w, h, hotx, hoty });
+    // An empty cursor usually means Windows has hidden the pointer because
+    // the computer has no mouse. Show the arrow instead of nothing.
+    last = fixed.w > 0 && fixed.h > 0 ? fixed : DEFAULT_POINTER;
     show();
   };
+
+  show();
 
   // Redraw when the view is rescaled (fit to window, window resize,
   // switching monitor), which changes the canvas's on-screen size.

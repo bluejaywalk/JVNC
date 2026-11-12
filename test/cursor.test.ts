@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { fixCursor, scaleCursor, type CursorImage } from '../src/cursor.ts';
+import { DEFAULT_POINTER, fixCursor, installCursorFix, scaleCursor, type CursorImage } from '../src/cursor.ts';
 
 type Px = [number, number, number, number];
 const T: Px = [0, 0, 0, 0]; // transparent
@@ -147,4 +147,51 @@ test('scaleCursor keeps cursors within 128 pixels', () => {
 test('scaleCursor at 1x returns the same cursor', () => {
   const c = make(['kw']);
   assert.equal(scaleCursor(c, 1), c);
+});
+
+/** A stand-in for noVNC's RFB that records the cursors it is given. */
+function fakeRfb() {
+  const shown: CursorImage[] = [];
+  const rfb = {
+    _display: { scale: 1 },
+    _updateCursor(rgba: Uint8Array, hotx: number, hoty: number, w: number, h: number) {
+      shown.push({ rgba, hotx, hoty, w, h });
+    },
+  };
+  return { rfb, shown };
+}
+
+test('shows the default arrow before the server sends a cursor', () => {
+  const { rfb, shown } = fakeRfb();
+  installCursorFix(rfb);
+  assert.equal(shown.length, 1);
+  assert.deepEqual(shown[0], DEFAULT_POINTER);
+});
+
+test('shows the default arrow when the server hides the cursor (no mouse)', () => {
+  const { rfb, shown } = fakeRfb();
+  installCursorFix(rfb);
+  // Empty cursor, as sent when Windows hides the pointer.
+  rfb._updateCursor(new Uint8Array(0), 0, 0, 0, 0);
+  assert.deepEqual(shown.at(-1), DEFAULT_POINTER);
+  // Fully transparent cursor with nothing to recover.
+  const blank = make(['...', '...']);
+  rfb._updateCursor(blank.rgba, 0, 0, blank.w, blank.h);
+  assert.deepEqual(shown.at(-1), DEFAULT_POINTER);
+});
+
+test("passes the server's own cursor through when it has one", () => {
+  const { rfb, shown } = fakeRfb();
+  installCursorFix(rfb);
+  const red = make(['rr', 'rr'], 1, 1);
+  rfb._updateCursor(red.rgba, 1, 1, red.w, red.h);
+  assert.deepEqual(shown.at(-1), red);
+});
+
+test('default arrow scales with the pointer size setting', () => {
+  const { rfb, shown } = fakeRfb();
+  const control = installCursorFix(rfb);
+  control.setSize(2);
+  assert.equal(shown.at(-1)!.w, DEFAULT_POINTER.w * 2);
+  assert.equal(shown.at(-1)!.h, DEFAULT_POINTER.h * 2);
 });
