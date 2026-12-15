@@ -6,6 +6,7 @@ const net = require('node:net');
 const path = require('node:path');
 const { AddressBook } = require('./address-book.cjs');
 const { attachSystemKeys } = require('./system-keys.cjs');
+const { checkForUpdatesOnStart } = require('./updater.cjs');
 
 let addressBook = null;
 
@@ -161,6 +162,7 @@ if (!app.requestSingleInstanceLock()) {
 app.whenReady().then(() => {
   addressBook = new AddressBook(path.join(app.getPath('userData'), 'servers.json'), secrets);
   createWindow();
+  checkForUpdatesOnStart();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });

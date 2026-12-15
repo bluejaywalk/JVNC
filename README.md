@@ -35,13 +35,29 @@ The builds aren't code-signed yet. On Windows, SmartScreen may warn: click
 the first time. If macOS says the app "is damaged", run
 `xattr -cr /Applications/JVNC.app` in Terminal.
 
+### Updates
+
+When JVNC starts it checks the Releases page for a newer version and asks
+whether to install it.
+
+- **Windows (installed with the setup `.exe`)**: click **Install now**. JVNC
+  downloads the update, closes, installs it and opens again.
+- **Windows portable zip, and macOS**: JVNC offers to open the download page
+  instead. Mac builds aren't code-signed, and macOS only lets signed apps
+  update themselves.
+
+If the check fails (offline, or a release whose builds haven't finished) JVNC
+says nothing and starts normally.
+
 ### Making a release
 
 Every push and pull request builds the apps; the files are attached to the
 workflow run under **Actions**. To publish a release, bump `version` in
 `package.json` and merge it, then on GitHub go to **Releases → Draft a new
 release**, create a tag such as `0.4.0`, and publish. The workflow builds the
-apps and attaches the installers to that release about five minutes later.
+apps and attaches the installers, plus the update files (`latest.yml`,
+`latest-mac.yml`, `*.blockmap`) that installed copies read to find updates, to
+that release about five minutes later. Leave those files on the release.
 
 To add installers to a release that doesn't have them, go to **Actions →
 Build → Run workflow** and enter the release's tag.
