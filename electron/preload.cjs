@@ -13,6 +13,9 @@ ipcRenderer.on('tcp:close', (_e, id) => {
   for (const map of Object.values(listeners)) map.delete(id);
 });
 
+let serversChangedHandler = null;
+ipcRenderer.on('servers:changed', () => serversChangedHandler?.());
+
 let systemKeyHandler = null;
 ipcRenderer.on('keys:system', (_e, keysym, code, down) => systemKeyHandler?.(keysym, code, down));
 
@@ -24,6 +27,8 @@ const call = async (channel, ...args) => {
 
 contextBridge.exposeInMainWorld('jvnc', {
   platform: process.platform,
+  // Opens another JVNC window with its own, independent session.
+  newWindow: () => ipcRenderer.send('window:new'),
   keys: {
     // Only Windows needs (and has) the keyboard hook; elsewhere these keys
     // already reach the page or can't be captured at all.
@@ -39,6 +44,10 @@ contextBridge.exposeInMainWorld('jvnc', {
     remove: (id) => call('servers:remove', id),
     password: (id) => call('servers:password', id),
     markConnected: (id) => call('servers:connected', id),
+    // Called when another window changes the address book.
+    onChanged(handler) {
+      serversChangedHandler = handler;
+    },
   },
   // The sandboxed page can't reach Electron's clipboard module directly.
   clipboard: {

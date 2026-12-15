@@ -35,13 +35,29 @@ The builds aren't code-signed yet. On Windows, SmartScreen may warn: click
 the first time. If macOS says the app "is damaged", run
 `xattr -cr /Applications/JVNC.app` in Terminal.
 
+### Updates
+
+When JVNC starts it checks the Releases page for a newer version and asks
+whether to install it.
+
+- **Windows (installed with the setup `.exe`)**: click **Install now**. JVNC
+  downloads the update, closes, installs it and opens again.
+- **Windows portable zip, and macOS**: JVNC offers to open the download page
+  instead. Mac builds aren't code-signed, and macOS only lets signed apps
+  update themselves.
+
+If the check fails (offline, or a release whose builds haven't finished) JVNC
+says nothing and starts normally.
+
 ### Making a release
 
 Every push and pull request builds the apps; the files are attached to the
 workflow run under **Actions**. To publish a release, bump `version` in
 `package.json` and merge it, then on GitHub go to **Releases → Draft a new
 release**, create a tag such as `0.4.0`, and publish. The workflow builds the
-apps and attaches the installers to that release about five minutes later.
+apps and attaches the installers, plus the update files (`latest.yml`,
+`latest-mac.yml`, `*.blockmap`) that installed copies read to find updates, to
+that release about five minutes later. Leave those files on the release.
 
 To add installers to a release that doesn't have them, go to **Actions →
 Build → Run workflow** and enter the release's tag.
@@ -84,6 +100,16 @@ Passwords in that file are encrypted with Electron's `safeStorage`, which uses
 the macOS Keychain or Windows DPAPI, so the file is useless on another machine
 or user account. A password is only stored after the server accepts it. On
 Linux without a real keyring, password saving is turned off.
+
+## Several sessions at once
+
+Each JVNC window is its own session, so you can be connected to two (or more)
+computers at the same time, or to two monitors of the same computer. Open
+another window with **New window** (next to the server list, or in the
+toolbar while connected), **File → New Window** (Ctrl+Shift+N, Cmd+Shift+N on
+a Mac), or simply by starting JVNC again. The window title shows which
+computer each window is connected to. Alt+Tab capture follows whichever JVNC
+window is in front, and the saved-server list stays in step across windows.
 
 ## Single-monitor mode
 

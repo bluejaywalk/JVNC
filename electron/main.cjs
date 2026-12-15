@@ -1,11 +1,14 @@
 // Electron main process.
-// Owns the window and the raw TCP sockets to VNC servers. The renderer
+// Owns the windows and the raw TCP sockets to VNC servers. Each window is
+// its own independent session; sockets, the keyboard hook and clipboard
+// pushes are all tied to the window that asked for them. The renderer
 // (noVNC) talks to these sockets over IPC, so no local proxy server is needed.
-const { app, BrowserWindow, clipboard, ipcMain, shell, safeStorage } = require('electron');
+const { app, BrowserWindow, Menu, clipboard, ipcMain, shell, safeStorage } = require('electron');
 const net = require('node:net');
 const path = require('node:path');
 const { AddressBook } = require('./address-book.cjs');
 const { attachSystemKeys } = require('./system-keys.cjs');
+const { checkForUpdatesOnStart } = require('./updater.cjs');
 
 let addressBook = null;
 
@@ -28,10 +31,21 @@ const key = (sender, id) => `${sender.id}:${id}`;
 // System-key capture (Alt+Tab, Windows key) per window, keyed by webContents id.
 const systemKeys = new Map();
 
+// New windows open a little down and to the right of the one in front, so
+// they don't land exactly on top of it.
+const CASCADE = 30;
+function cascadeFrom(win) {
+  if (!win || win.isDestroyed() || win.isMinimized() || win.isMaximized() || win.isFullScreen()) return {};
+  const [x, y] = win.getPosition();
+  return { x: x + CASCADE, y: y + CASCADE };
+}
+
 function createWindow() {
+  const front = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows().at(-1);
   const win = new BrowserWindow({
     width: 1280,
     height: 800,
+    ...cascadeFrom(front),
     minWidth: 640,
     minHeight: 480,
     backgroundColor: '#15171c',
@@ -127,6 +141,7 @@ ipcMain.handle('clipboard:read', () => clipboard.readText());
 ipcMain.handle('clipboard:write', (_event, text) => {
   if (typeof text === 'string') clipboard.writeText(text);
 });
+ipcMain.on('window:new', () => createWindow());
 ipcMain.handle('keys:capture', (event, on) => systemKeys.get(event.sender.id)?.setEnabled(on) ?? false);
 
 // Address book. Errors are returned as { error } so the UI can show them.
@@ -137,30 +152,55 @@ const wrap = (fn) => async (_event, ...args) => {
     return { error: err.message };
   }
 };
+// Tell the other windows the address book changed so their lists stay current.
+const changes = (fn) => (event, ...args) => {
+  const res = fn(event, ...args);
+  Promise.resolve(res).then((r) => {
+    if (r.error) return;
+    for (const w of BrowserWindow.getAllWindows()) {
+      if (w.webContents.id !== event.sender.id && !w.isDestroyed()) w.webContents.send('servers:changed');
+    }
+  });
+  return res;
+};
 ipcMain.handle('servers:list', wrap(() => ({ servers: addressBook.list(), canStorePasswords: addressBook.canStorePasswords() })));
-ipcMain.handle('servers:save', wrap((server, password) => addressBook.save(server, password)));
-ipcMain.handle('servers:remove', wrap((id) => addressBook.remove(id)));
+ipcMain.handle('servers:save', changes(wrap((server, password) => addressBook.save(server, password))));
+ipcMain.handle('servers:remove', changes(wrap((id) => addressBook.remove(id))));
 ipcMain.handle('servers:password', wrap((id) => addressBook.getPassword(id)));
-ipcMain.handle('servers:connected', wrap((id) => addressBook.markConnected(id)));
+ipcMain.handle('servers:connected', changes(wrap((id) => addressBook.markConnected(id))));
+
+// The standard menu, plus File > New Window. Inside a session the remote
+// computer gets most key presses, so the toolbar has a New window button too.
+function buildMenu() {
+  const isMac = process.platform === 'darwin';
+  const newWindow = { label: 'New Window', accelerator: 'CmdOrCtrl+Shift+N', click: () => createWindow() };
+  const template = [
+    ...(isMac ? [{ role: 'appMenu' }] : []),
+    { label: 'File', submenu: [newWindow, { type: 'separator' }, isMac ? { role: 'close' } : { role: 'quit' }] },
+    { role: 'editMenu' },
+    { role: 'viewMenu' },
+    { role: 'windowMenu' },
+  ];
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
 
 // One copy of the app at a time. A second copy would share the same data
 // folder, which makes Chromium log "Unable to move the cache: Access is
 // denied" on Windows and could race on servers.json. Opening JVNC again
-// just brings the existing window forward.
+// opens a new window in the copy that is already running instead.
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on('second-instance', () => {
-    const win = BrowserWindow.getAllWindows()[0];
-    if (!win) return;
-    if (win.isMinimized()) win.restore();
-    win.focus();
+    if (app.isReady() && addressBook) createWindow();
   });
 }
 
 app.whenReady().then(() => {
   addressBook = new AddressBook(path.join(app.getPath('userData'), 'servers.json'), secrets);
+  buildMenu();
   createWindow();
+  checkForUpdatesOnStart();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });

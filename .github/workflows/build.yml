@@ -6,6 +6,8 @@ name: Build
 # Publishing a GitHub release (any tag name, e.g. 0.3.0 or v0.3.0) builds
 # the apps and attaches the installers to that release. The app version
 # comes from the tag (a leading "v" is dropped), not from package.json.
+# The update files (latest.yml, latest-mac.yml, *.blockmap) are attached too,
+# so installed copies of JVNC find the new version when they start.
 on:
   push:
     branches: [main]
@@ -88,7 +90,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           shopt -s nullglob
-          files=(release/*.exe release/*.zip release/*.dmg)
+          # latest*.yml and the blockmaps are what the app's updater reads.
+          files=(release/*.exe release/*.zip release/*.dmg release/latest*.yml release/*.blockmap)
           if [ ${#files[@]} -eq 0 ]; then echo "No installers found"; exit 1; fi
           gh release upload "$RELEASE_TAG" "${files[@]}" --clobber --repo "$GITHUB_REPOSITORY"
       # Manual "Run workflow" test builds (no release tag) still upload

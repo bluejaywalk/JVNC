@@ -1,6 +1,6 @@
 {
   "name": "jvnc",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "A VNC viewer for Windows and macOS with single-monitor streaming",
   "main": "electron/main.cjs",
   "scripts": {
@@ -52,6 +52,12 @@
       "!node_modules/koffi/build/koffi/!(win32_x64|win32_arm64)/**"
     ],
     "npmRebuild": false,
+    "publish": {
+      "provider": "github",
+      "owner": "bluejaywalk",
+      "repo": "JVNC",
+      "releaseType": "release"
+    },
     "win": {
       "target": [
         {
@@ -103,6 +109,7 @@
     }
   },
   "dependencies": {
+    "electron-updater": "^6.8.11",
     "koffi": "^2.16.3"
   }
 }
