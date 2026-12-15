@@ -14,14 +14,17 @@ let addressBook = null;
 
 // On Linux, safeStorage can fall back to a hard-coded key ("basic_text"),
 // which is not real protection, so refuse to store passwords there.
+// Uses the async safeStorage methods; the sync ones are deprecated in
+// Electron 45 and removed in 46. Both read the same OS key store, so
+// passwords saved by older versions still decrypt.
 const secrets = {
-  isAvailable() {
-    if (!safeStorage.isEncryptionAvailable()) return false;
+  async isAvailable() {
+    if (!(await safeStorage.isAsyncEncryptionAvailable())) return false;
     if (process.platform === 'linux' && safeStorage.getSelectedStorageBackend?.() === 'basic_text') return false;
     return true;
   },
-  encrypt: (s) => safeStorage.encryptString(s),
-  decrypt: (b) => safeStorage.decryptString(b),
+  encrypt: (s) => safeStorage.encryptStringAsync(s),
+  decrypt: async (b) => (await safeStorage.decryptStringAsync(b)).result,
 };
 
 // Keyed by `${webContentsId}:${socketId}`; socket ids are chosen by the renderer.
@@ -137,9 +140,10 @@ ipcMain.on('tcp:close', (event, id) => {
 
 // Send Alt+Tab, the Windows key and friends to the server instead of Windows.
 // Returns false if capture was asked for but couldn't start.
+// Since Electron 44 these return promises; handle() waits for them.
 ipcMain.handle('clipboard:read', () => clipboard.readText());
-ipcMain.handle('clipboard:write', (_event, text) => {
-  if (typeof text === 'string') clipboard.writeText(text);
+ipcMain.handle('clipboard:write', async (_event, text) => {
+  if (typeof text === 'string') await clipboard.writeText(text);
 });
 ipcMain.on('window:new', () => createWindow());
 ipcMain.handle('keys:capture', (event, on) => systemKeys.get(event.sender.id)?.setEnabled(on) ?? false);
@@ -147,7 +151,7 @@ ipcMain.handle('keys:capture', (event, on) => systemKeys.get(event.sender.id)?.s
 // Address book. Errors are returned as { error } so the UI can show them.
 const wrap = (fn) => async (_event, ...args) => {
   try {
-    return { ok: fn(...args) ?? null };
+    return { ok: (await fn(...args)) ?? null };
   } catch (err) {
     return { error: err.message };
   }
@@ -163,7 +167,7 @@ const changes = (fn) => (event, ...args) => {
   });
   return res;
 };
-ipcMain.handle('servers:list', wrap(() => ({ servers: addressBook.list(), canStorePasswords: addressBook.canStorePasswords() })));
+ipcMain.handle('servers:list', wrap(async () => ({ servers: addressBook.list(), canStorePasswords: await addressBook.canStorePasswords() })));
 ipcMain.handle('servers:save', changes(wrap((server, password) => addressBook.save(server, password))));
 ipcMain.handle('servers:remove', changes(wrap((id) => addressBook.remove(id))));
 ipcMain.handle('servers:password', wrap((id) => addressBook.getPassword(id)));

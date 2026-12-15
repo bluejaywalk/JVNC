@@ -26,7 +26,7 @@
     "@novnc/novnc": "^1.7.0",
     "concurrently": "^10.0.6",
     "cross-env": "^10.1.0",
-    "electron": "^38.8.6",
+    "electron": "^45.7.0",
     "electron-builder": "^26.18.0",
     "patch-package": "^8.0.1",
     "typescript": "^5.9.3",
@@ -111,5 +111,8 @@
   "dependencies": {
     "electron-updater": "^6.8.11",
     "koffi": "^2.16.3"
+  },
+  "overrides": {
+    "tar": "^8.1.9"
   }
 }
