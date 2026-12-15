@@ -34,7 +34,7 @@ function validViews(views) {
 class AddressBook {
   /**
    * @param {string} filePath where the JSON lives
-   * @param {{ isAvailable(): boolean, encrypt(s: string): Buffer, decrypt(b: Buffer): string }} secrets
+   * @param {{ isAvailable(): Promise<boolean>, encrypt(s: string): Promise<Buffer>, decrypt(b: Buffer): Promise<string> }} secrets
    */
   constructor(filePath, secrets) {
     this.filePath = filePath;
@@ -70,8 +70,8 @@ class AddressBook {
     return { ...rest, hasPassword: Boolean(s.password) };
   }
 
-  canStorePasswords() {
-    return this.secrets.isAvailable();
+  async canStorePasswords() {
+    return Boolean(await this.secrets.isAvailable());
   }
 
   list() {
@@ -83,11 +83,21 @@ class AddressBook {
    * @param {object} input fields from the form; `id` present means update
    * @param {string | null | undefined} password string = set, null = clear, undefined = keep
    */
-  save(input, password) {
+  async save(input, password) {
     const host = String(input.host ?? '').trim();
     if (!host) throw new Error('A saved server needs a host.');
     const port = Number(input.port) || 5900;
     if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid port.');
+
+    // Encrypt first, before touching any saved state: encryption is async, and
+    // the rest of the update must not be split by another request.
+    let encrypted;
+    if (typeof password === 'string' && password !== '') {
+      if (!(await this.canStorePasswords())) {
+        throw new Error('This computer has no secure keychain available, so passwords can’t be saved.');
+      }
+      encrypted = (await this.secrets.encrypt(password)).toString('base64');
+    }
 
     const existing = input.id ? this.servers.find((s) => s.id === input.id) : undefined;
     const server = existing ?? { id: crypto.randomUUID(), createdAt: Date.now() };
@@ -101,11 +111,8 @@ class AddressBook {
     // Saved views (named areas): array = replace the list, absent = keep.
     if (input.views !== undefined) server.views = validViews(input.views);
 
-    if (typeof password === 'string' && password !== '') {
-      if (!this.canStorePasswords()) {
-        throw new Error('This computer has no secure keychain available, so passwords can’t be saved.');
-      }
-      server.password = this.secrets.encrypt(password).toString('base64');
+    if (encrypted !== undefined) {
+      server.password = encrypted;
     } else if (password === null || password === '') {
       delete server.password;
     }
@@ -122,11 +129,11 @@ class AddressBook {
   }
 
   /** Decrypted password for connecting, or null if none is saved. */
-  getPassword(id) {
+  async getPassword(id) {
     const s = this.servers.find((x) => x.id === id);
     if (!s?.password) return null;
     try {
-      return this.secrets.decrypt(Buffer.from(s.password, 'base64'));
+      return await this.secrets.decrypt(Buffer.from(s.password, 'base64'));
     } catch {
       // Encrypted on another machine or user account: treat as missing.
       return null;

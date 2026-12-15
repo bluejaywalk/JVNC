@@ -22,7 +22,8 @@ Roadmap:
 ## Download
 
 Builds for Windows and macOS are on the
-[Releases page](https://github.com/bluejaywalk/JVNC/releases):
+[Releases page](https://github.com/bluejaywalk/JVNC/releases). JVNC needs
+Windows 10 or newer, or macOS 13 (Ventura) or newer:
 
 | Platform | File |
 |---|---|
@@ -67,7 +68,7 @@ To build locally for the computer you're on: `npm run dist` (output in
 
 ## Running from source
 
-Requires Node.js 20 or newer.
+Requires Node.js 22 or newer.
 
 ```sh
 npm install
