@@ -15,7 +15,10 @@
         <aside id="sidebar">
           <header>
             <h2>Servers</h2>
-            <button id="new-server-btn" title="Add a new server">+ New</button>
+            <span class="actions">
+              <button id="new-window-btn" class="new-window-btn" title="Open another JVNC window for a second session (Ctrl+Shift+N)">New window</button>
+              <button id="new-server-btn" title="Add a new server">+ New</button>
+            </span>
           </header>
           <ul id="server-list"></ul>
           <p id="server-list-empty" class="muted">No saved servers yet. Fill in the form and press Save.</p>
@@ -86,6 +89,7 @@
           <label class="checkbox" title="Scale the remote screen to fit the window">
             <input id="scale-toggle" type="checkbox" checked /> Fit to window
           </label>
+          <button id="session-new-window-btn" class="new-window-btn" title="Open another JVNC window for a second session">New window</button>
           <button id="disconnect-btn" class="danger">Disconnect</button>
         </header>
         <div id="screen"></div>

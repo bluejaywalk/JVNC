@@ -148,16 +148,24 @@ function showConnectView(error?: string) {
   if (selected()) fillForm(selected());
   sessionView.hidden = true;
   connectView.hidden = false;
+  setSessionTitle(null);
   connectBtn.disabled = false;
   connectError.hidden = !error;
   connectError.textContent = error ?? '';
   hostInput.focus();
 }
 
+// The window title names the session, so separate windows can be told apart
+// in the taskbar and in Alt+Tab.
+function setSessionTitle(label: string | null) {
+  if (label) sessionTitle.textContent = label;
+  document.title = label ? `${label} - JVNC` : 'JVNC';
+}
+
 function showSessionView(label: string) {
   connectView.hidden = true;
   sessionView.hidden = false;
-  sessionTitle.textContent = label;
+  setSessionTitle(label);
   sessionStatus.textContent = 'Connecting…';
   sessionStatus.dataset.state = 'connecting';
 }
@@ -328,7 +336,7 @@ async function connect() {
 
   rfb.addEventListener('desktopname', (e) => {
     const name = (e as CustomEvent<{ name: string }>).detail.name;
-    if (name) sessionTitle.textContent = `${name} (${host}:${port})`;
+    if (name) setSessionTitle(`${name} (${host}:${port})`);
   });
 
   rfb.addEventListener('credentialsrequired', async (e) => {
@@ -607,6 +615,16 @@ clipboardToggle.addEventListener('change', () => {
 
 window.addEventListener('focus', () => {
   if (rfb) clipboard.pushLocal().catch(() => {});
+});
+
+for (const id of ['new-window-btn', 'session-new-window-btn']) {
+  $(id).addEventListener('click', () => window.jvnc.newWindow());
+}
+
+// Another window saved, deleted or connected to a server: pick up the change.
+// Only the list is redrawn, so a half-typed form here is left alone.
+window.jvnc.servers.onChanged(() => {
+  refreshServers().catch(() => {});
 });
 
 refreshServers()
