@@ -48,6 +48,8 @@ interface SavedServerInput {
 /** The API exposed by electron/preload.cjs. */
 interface JvncApi {
   platform: string;
+  /** Opens another JVNC window with its own, independent session. */
+  newWindow(): void;
   keys: {
     /** True on Windows, where Alt+Tab and the Windows key can be captured. */
     systemCaptureSupported: boolean;
@@ -73,6 +75,8 @@ interface JvncApi {
     remove(id: string): Promise<null>;
     password(id: string): Promise<string | null>;
     markConnected(id: string): Promise<null>;
+    /** Called when another window changes the address book. */
+    onChanged(handler: () => void): void;
   };
 }
 

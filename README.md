@@ -85,6 +85,16 @@ the macOS Keychain or Windows DPAPI, so the file is useless on another machine
 or user account. A password is only stored after the server accepts it. On
 Linux without a real keyring, password saving is turned off.
 
+## Several sessions at once
+
+Each JVNC window is its own session, so you can be connected to two (or more)
+computers at the same time, or to two monitors of the same computer. Open
+another window with **New window** (next to the server list, or in the
+toolbar while connected), **File → New Window** (Ctrl+Shift+N, Cmd+Shift+N on
+a Mac), or simply by starting JVNC again. The window title shows which
+computer each window is connected to. Alt+Tab capture follows whichever JVNC
+window is in front, and the saved-server list stays in step across windows.
+
 ## Single-monitor mode
 
 While connected, open the view dropdown in the toolbar and choose
