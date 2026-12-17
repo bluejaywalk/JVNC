@@ -61,6 +61,14 @@ function createWindow() {
     },
   });
 
+  // Tell the page when the window enters or leaves full screen, whichever
+  // way it happened (toolbar button, View menu, F11, the green Mac button).
+  const sendFullScreen = () => {
+    if (!win.webContents.isDestroyed()) win.webContents.send('window:fullscreen', win.isFullScreen());
+  };
+  win.on('enter-full-screen', sendFullScreen);
+  win.on('leave-full-screen', sendFullScreen);
+
   const wcId = win.webContents.id;
   systemKeys.set(wcId, attachSystemKeys(win));
   win.on('closed', () => systemKeys.delete(wcId));
@@ -135,7 +143,11 @@ ipcMain.on('tcp:send', (event, id, data) => {
 
 ipcMain.on('tcp:close', (event, id) => {
   const sock = sockets.get(key(event.sender, id));
-  if (sock) sock.end(() => sock.destroy());
+  if (!sock) return;
+  // Still connecting (or cancelling a connect): end() would wait for the
+  // connect to finish or time out, so drop the attempt straight away.
+  if (sock.connecting || sock.pending) sock.destroy();
+  else sock.end(() => sock.destroy());
 });
 
 // Send Alt+Tab, the Windows key and friends to the server instead of Windows.
@@ -146,6 +158,11 @@ ipcMain.handle('clipboard:write', async (_event, text) => {
   if (typeof text === 'string') await clipboard.writeText(text);
 });
 ipcMain.on('window:new', () => createWindow());
+ipcMain.on('window:toggle-fullscreen', (event) => {
+  const win = BrowserWindow.fromWebContents(event.sender);
+  if (win) win.setFullScreen(!win.isFullScreen());
+});
+ipcMain.handle('window:is-fullscreen', (event) => BrowserWindow.fromWebContents(event.sender)?.isFullScreen() ?? false);
 ipcMain.handle('keys:capture', (event, on) => systemKeys.get(event.sender.id)?.setEnabled(on) ?? false);
 
 // Address book. Errors are returned as { error } so the UI can show them.
@@ -173,16 +190,35 @@ ipcMain.handle('servers:remove', changes(wrap((id) => addressBook.remove(id))));
 ipcMain.handle('servers:password', wrap((id) => addressBook.getPassword(id)));
 ipcMain.handle('servers:connected', changes(wrap((id) => addressBook.markConnected(id))));
 
-// The standard menu, plus File > New Window. Inside a session the remote
-// computer gets most key presses, so the toolbar has a New window button too.
+// The standard menu, plus File > New Window and View > Toolbar / Full Screen.
+// Menu shortcuts work even while the remote computer has the keyboard.
+// Inside a session the toolbar has buttons for these too.
 function buildMenu() {
   const isMac = process.platform === 'darwin';
   const newWindow = { label: 'New Window', accelerator: 'CmdOrCtrl+Shift+N', click: () => createWindow() };
+  const toggleToolbar = {
+    label: 'Show/Hide Toolbar',
+    accelerator: 'CmdOrCtrl+Shift+M',
+    click: (_item, win) => win?.webContents.send('ui:toggle-toolbar'),
+  };
   const template = [
     ...(isMac ? [{ role: 'appMenu' }] : []),
     { label: 'File', submenu: [newWindow, { type: 'separator' }, isMac ? { role: 'close' } : { role: 'quit' }] },
     { role: 'editMenu' },
-    { role: 'viewMenu' },
+    {
+      label: 'View',
+      submenu: [
+        toggleToolbar,
+        { role: 'togglefullscreen' },
+        { type: 'separator' },
+        { role: 'reload' },
+        { role: 'toggleDevTools' },
+        { type: 'separator' },
+        { role: 'resetZoom' },
+        { role: 'zoomIn' },
+        { role: 'zoomOut' },
+      ],
+    },
     { role: 'windowMenu' },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));

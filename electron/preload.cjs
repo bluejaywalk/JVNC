@@ -16,6 +16,11 @@ ipcRenderer.on('tcp:close', (_e, id) => {
 let serversChangedHandler = null;
 ipcRenderer.on('servers:changed', () => serversChangedHandler?.());
 
+let fullScreenHandler = null;
+ipcRenderer.on('window:fullscreen', (_e, on) => fullScreenHandler?.(Boolean(on)));
+let toggleToolbarHandler = null;
+ipcRenderer.on('ui:toggle-toolbar', () => toggleToolbarHandler?.());
+
 let systemKeyHandler = null;
 ipcRenderer.on('keys:system', (_e, keysym, code, down) => systemKeyHandler?.(keysym, code, down));
 
@@ -29,6 +34,18 @@ contextBridge.exposeInMainWorld('jvnc', {
   platform: process.platform,
   // Opens another JVNC window with its own, independent session.
   newWindow: () => ipcRenderer.send('window:new'),
+  window: {
+    toggleFullScreen: () => ipcRenderer.send('window:toggle-fullscreen'),
+    isFullScreen: () => ipcRenderer.invoke('window:is-fullscreen'),
+    // Called whenever the window enters or leaves full screen.
+    onFullScreen(handler) {
+      fullScreenHandler = handler;
+    },
+    // Called from View > Show/Hide Toolbar.
+    onToggleToolbar(handler) {
+      toggleToolbarHandler = handler;
+    },
+  },
   keys: {
     // Only Windows needs (and has) the keyboard hook; elsewhere these keys
     // already reach the page or can't be captured at all.
