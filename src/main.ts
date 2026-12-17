@@ -38,6 +38,10 @@ const viewSelect = $<HTMLSelectElement>('view-select');
 const systemKeysLabel = $('system-keys-label');
 const systemKeysToggle = $<HTMLInputElement>('system-keys-toggle');
 const bandwidth = $('bandwidth');
+const toolbar = $('toolbar');
+const showToolbarBtn = $<HTMLButtonElement>('show-toolbar-btn');
+const fullScreenBtn = $<HTMLButtonElement>('fullscreen-btn');
+const disconnectBtn = $<HTMLButtonElement>('disconnect-btn');
 const passwordDialog = $<HTMLDialogElement>('password-dialog');
 const passwordDialogInput = $<HTMLInputElement>('password-dialog-input');
 const passwordPrompt = $('password-prompt');
@@ -168,6 +172,19 @@ function showSessionView(label: string) {
   setSessionTitle(label);
   sessionStatus.textContent = 'Connecting…';
   sessionStatus.dataset.state = 'connecting';
+  setDisconnectLabel(false);
+}
+
+// Until the server answers, the Disconnect button reads Cancel.
+function setDisconnectLabel(connected: boolean) {
+  disconnectBtn.textContent = connected ? 'Disconnect' : 'Cancel';
+  disconnectBtn.title = connected ? 'Close this session' : 'Stop trying to connect (Esc)';
+}
+
+function cancelOrDisconnect() {
+  userDisconnected = true;
+  if (rfb) rfb.disconnect();
+  else showConnectView();
 }
 
 function askPassword(message: string): Promise<string | null> {
@@ -330,6 +347,7 @@ async function connect() {
     }
     sessionStatus.textContent = 'Connected';
     sessionStatus.dataset.state = 'connected';
+    setDisconnectLabel(true);
     syncSystemKeys();
     rfb?.focus();
   });
@@ -434,10 +452,57 @@ serverList.addEventListener('dblclick', (e) => {
   if (li?.dataset.id) form.requestSubmit();
 });
 
-$('disconnect-btn').addEventListener('click', () => {
-  userDisconnected = true;
-  rfb?.disconnect();
+disconnectBtn.addEventListener('click', cancelOrDisconnect);
+
+// Esc cancels a connection attempt. Once connected, Esc goes to the server.
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || sessionView.hidden || everConnected || passwordDialog.open) return;
+  e.preventDefault();
+  cancelOrDisconnect();
 });
+
+// Show or hide the session toolbar. The choice is remembered; when hidden,
+// a small tab at the top of the window (or Ctrl+Shift+M) brings it back.
+const TOOLBAR_PREF = 'jvnc.toolbarHidden';
+
+function setToolbarHidden(hidden: boolean) {
+  toolbar.hidden = hidden;
+  showToolbarBtn.hidden = !hidden;
+  try {
+    localStorage.setItem(TOOLBAR_PREF, hidden ? 'yes' : 'no');
+  } catch {
+    // Not remembered; still applies to this window.
+  }
+  rfb?.focus();
+}
+
+try {
+  if (localStorage.getItem(TOOLBAR_PREF) === 'yes') {
+    toolbar.hidden = true;
+    showToolbarBtn.hidden = false;
+  }
+} catch {
+  // Not remembered; toolbar stays visible.
+}
+
+$('hide-toolbar-btn').addEventListener('click', () => setToolbarHidden(true));
+showToolbarBtn.addEventListener('click', () => setToolbarHidden(false));
+window.jvnc.window.onToggleToolbar(() => {
+  if (!sessionView.hidden) setToolbarHidden(!toolbar.hidden);
+});
+
+// Full screen covers the whole window, title bar and menus included.
+function showFullScreen(on: boolean) {
+  fullScreenBtn.textContent = on ? '🗗' : '⛶';
+  fullScreenBtn.title = on ? 'Leave full screen (F11)' : 'Full screen (F11)';
+  fullScreenBtn.setAttribute('aria-label', on ? 'Leave full screen' : 'Full screen');
+}
+fullScreenBtn.addEventListener('click', () => {
+  window.jvnc.window.toggleFullScreen();
+  rfb?.focus();
+});
+window.jvnc.window.onFullScreen(showFullScreen);
+window.jvnc.window.isFullScreen().then(showFullScreen).catch(() => {});
 
 $('cad-btn').addEventListener('click', () => {
   rfb?.sendCtrlAltDel();

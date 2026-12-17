@@ -50,6 +50,12 @@ interface JvncApi {
   platform: string;
   /** Opens another JVNC window with its own, independent session. */
   newWindow(): void;
+  window: {
+    toggleFullScreen(): void;
+    isFullScreen(): Promise<boolean>;
+    onFullScreen(handler: (on: boolean) => void): void;
+    onToggleToolbar(handler: () => void): void;
+  };
   keys: {
     /** True on Windows, where Alt+Tab and the Windows key can be captured. */
     systemCaptureSupported: boolean;
